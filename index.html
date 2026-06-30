@@ -540,7 +540,8 @@
 
   let W, H, cx, cy;
   let showCenterDot = false;
-  let frameCount = 0;
+  let frameCount    = 0;
+  let fillWaveFired = false;
   let tips      = [];
   let allSegs   = [];
   let labels    = [];
@@ -880,9 +881,9 @@
       gAdd(nx, ny, this.color); // register new material in the nutrient map
       this.x = nx;
       this.y = ny;
-      // Energy depletion scales with distance moved — slow movement in rich
-      // zones costs less, so the tip can still reach distant targets.
-      this.energy -= stepSpeed / this.baseSpeed;
+      // Guided tips never run out of energy — they always reach their target.
+      // Free tips deplete normally.
+      if (this.targetIdx < 0) this.energy -= stepSpeed / this.baseSpeed;
 
       // ── BRANCHING ─────────────────────────────────────────
       const born = [];
@@ -992,6 +993,13 @@
     for (const t of tips) born.push(...t.step());
     tips.push(...born);
     tips = tips.filter(t => !t.dead);
+    // Enforce tip cap; always preserve guided tips so all nodes are guaranteed to arrive
+    const MAX_TIPS = 380;
+    if (tips.length > MAX_TIPS) {
+      const guidedTips = tips.filter(t => t.targetIdx >= 0);
+      const freeTips   = tips.filter(t => t.targetIdx < 0);
+      tips = [...guidedTips, ...freeTips.slice(0, Math.max(0, MAX_TIPS - guidedTips.length))];
+    }
 
     // Each label fades in independently as its guided tip arrives
     for (const lb of labels) {
@@ -1006,9 +1014,15 @@
     for (const s of signals) s.strength -= 0.006;
     signals = signals.filter(s => s.strength > 0);
 
+    // Once all nodes have arrived, fire one fill wave to weave the gaps
+    if (!fillWaveFired && started && labels.length > 0 && labels.every(l => l.arrived)) {
+      fillWaveFired = true;
+      spawnFillWave();
+    }
+
     draw();
 
-    if (tips.length > 0 || pulses.length > 0 || labels.some(l => l.arrived && l.alpha < 1)) {
+    if (tips.length > 0 || pulses.length > 0 || labels.some(l => l.arrived && l.alpha < 1) || (!fillWaveFired && started && labels.length > 0 && labels.every(l => l.arrived))) {
       requestAnimationFrame(animate);
     } else {
       animating = false;
@@ -1033,7 +1047,7 @@
         const dist = Math.hypot(lb.ax - cx, lb.ay - cy);
         const baseAngle = Math.atan2(lb.ay - cy, lb.ax - cx);
         // Give enough energy to always reach the target regardless of distance
-        const tipEnergy = dist * (1.4 + Math.random() * 0.3);
+        const tipEnergy = dist * (3.2 + Math.random() * 0.4);
         tips.push(new Tip(cx, cy, baseAngle + (Math.random() - 0.5) * 0.5,
           tipEnergy, 0, i));
       }
@@ -1056,18 +1070,70 @@
 
   // ── Grow from a secondary node ────────────────────────────
   function growFromNode(lb) {
-    const energy  = Math.min(W, H) * 0.18;
-    const numTips = 6 + Math.floor(Math.random() * 4);
-    const baseAngle = Math.random() * Math.PI * 2;
+    const energy = Math.min(W, H) * 0.18;
 
-    for (let i = 0; i < numTips; i++) {
-      // Full 360° radial spread, same as center dot, in the node's color
-      const angle = baseAngle + (i / numTips) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-      const t = new Tip(lb.ax, lb.ay, angle,
-        energy * (0.65 + Math.random() * 0.5), 0, -1, lb.color);
+    // Aim toward 2 closest neighbours to weave inter-node connections
+    const neighbors = labels
+      .filter(l => l !== lb)
+      .sort((a, b) => Math.hypot(a.ax - lb.ax, a.ay - lb.ay) - Math.hypot(b.ax - lb.ax, b.ay - lb.ay))
+      .slice(0, 2);
+    for (const nb of neighbors) {
+      const toNb = Math.atan2(nb.ay - lb.ay, nb.ax - lb.ax);
+      const t = new Tip(lb.ax, lb.ay, toNb + (Math.random() - 0.5) * 0.6,
+        energy * (0.5 + Math.random() * 0.4), 0, -1, lb.color);
       t.grace = 50;
       tips.push(t);
     }
+    // Radial burst for local density
+    const numLocal = 5 + Math.floor(Math.random() * 3);
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < numLocal; i++) {
+      const angle = baseAngle + (i / numLocal) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const t = new Tip(lb.ax, lb.ay, angle,
+        energy * (0.25 + Math.random() * 0.3), 0, -1, lb.color);
+      t.grace = 50;
+      tips.push(t);
+    }
+  }
+
+  // ── Fill wave: fires once all nodes have arrived ─────────
+  // Spawns dense short-to-medium tips from center and each node aimed at
+  // empty inter-node corridors to weave the full neural web.
+  function spawnFillWave() {
+    const energy = Math.min(W, H) * 0.28;
+
+    // From center: many medium tips aimed between node angles
+    const nodeAngles = labels.map(l => Math.atan2(l.ay - cy, l.ax - cx));
+    nodeAngles.sort((a, b) => a - b);
+
+    for (let i = 0; i < nodeAngles.length; i++) {
+      const a1 = nodeAngles[i];
+      const a2 = nodeAngles[(i + 1) % nodeAngles.length];
+      const gap = ((a2 - a1) + Math.PI * 2) % (Math.PI * 2);
+      // Fire 3-5 tips into each gap between nodes
+      const inGap = 3 + Math.floor(gap / 0.6);
+      for (let j = 0; j < inGap; j++) {
+        const ang = a1 + gap * ((j + 0.5 + (Math.random() - 0.5) * 0.4) / inGap);
+        const t = new Tip(cx, cy, ang,
+          energy * (0.35 + Math.random() * 0.55), 0, -1);
+        t.grace = 38;
+        tips.push(t);
+      }
+    }
+
+    // From each node: bridge toward center and toward two closest neighbours
+    for (const lb of labels) {
+      // Toward center
+      const toCenter = Math.atan2(cy - lb.ay, cx - lb.ax);
+      for (let k = 0; k < 3; k++) {
+        const t = new Tip(lb.ax, lb.ay, toCenter + (Math.random() - 0.5) * 0.8,
+          energy * (0.3 + Math.random() * 0.3), 0, -1, lb.color);
+        t.grace = 50;
+        tips.push(t);
+      }
+    }
+
+    if (!animating) { animating = true; requestAnimationFrame(animate); }
   }
 
   // ── Click handler ─────────────────────────────────────────
@@ -1078,6 +1144,7 @@
 
     if (!started) {
       started = true;
+      fillWaveFired = false;
       hint.classList.add('fade');
       pulse.classList.add('stop');
       spawnLabels();
