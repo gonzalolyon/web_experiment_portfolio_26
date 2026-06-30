@@ -1064,7 +1064,7 @@
         // barely diverge), deep tips spread wider (fine laterals explore freely).
         // Symmetric Y-fork: parent deflects slightly opposite the child so the
         // junction reads as a smooth split rather than a T-junction.
-        const depthSpread = 0.22 + (1 - depthBoost) * 0.48; // 0.22 at depth 0 → 0.70 at depth 6+
+        const depthSpread = 0.14 + (1 - depthBoost) * 0.28; // 0.14 at depth 0 → 0.42 at depth 6+
         const spreadMag = depthSpread + (Math.random() + Math.random() - 1.0) * 0.18;
         const spreadSign = Math.random() < 0.5 ? 1 : -1;
         const spread     = Math.max(0.12, spreadMag) * spreadSign;
@@ -1073,8 +1073,8 @@
           : this.energy * (0.42 + Math.random() * 0.2);
         born.push(new Tip(this.x, this.y, this.angle + spread,
           childE, this.depth + 1, -1, this.color));
-        // Parent deflects gently opposite — creates Y not T
-        this.angle -= spread * 0.28;
+        // Minimal parent deflection — keeps parent strand smooth, avoids kinks
+        this.angle -= spread * 0.08;
         if (this.targetIdx < 0) this.energy *= (0.55 + Math.random() * 0.14);
 
         const fork2P = this.depth < 4 ? 0.50 : this.depth < 8 ? 0.26 : 0.10;
@@ -1199,8 +1199,8 @@
         const col = s.isColor ? `#${s.r.toString(16).padStart(2,'0')}${s.g.toString(16).padStart(2,'0')}${s.b.toString(16).padStart(2,'0')}` : null;
         // Soft lateral angle: depth-scaled like forward branching — no sharp spikes
         const retroBase = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
-        const retroSpread = 0.35 + (Math.random() + Math.random() - 1.0) * 0.18;
-        const retroAngle = retroBase + Math.max(0.18, retroSpread) * (Math.random() < 0.5 ? 1 : -1);
+        const retroSpread = 0.18 + (Math.random() + Math.random() - 1.0) * 0.10;
+        const retroAngle = retroBase + Math.max(0.10, retroSpread) * (Math.random() < 0.5 ? 1 : -1);
         const t = new Tip(mx, my, retroAngle,
           Math.min(W, H) * (0.09 + Math.random() * 0.13),
           Math.max(s.depth + 2, 4), -1, col);
@@ -1217,8 +1217,8 @@
         const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2;
         const col = s.isColor ? `#${s.r.toString(16).padStart(2,'0')}${s.g.toString(16).padStart(2,'0')}${s.b.toString(16).padStart(2,'0')}` : null;
         const retroBase2 = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
-        const retroSpread2 = 0.38 + (Math.random() + Math.random() - 1.0) * 0.20;
-        const retroAngle = retroBase2 + Math.max(0.18, retroSpread2) * (Math.random() < 0.5 ? 1 : -1);
+        const retroSpread2 = 0.20 + (Math.random() + Math.random() - 1.0) * 0.12;
+        const retroAngle = retroBase2 + Math.max(0.10, retroSpread2) * (Math.random() < 0.5 ? 1 : -1);
         const t = new Tip(mx, my, retroAngle,
           Math.min(W, H) * (0.06 + Math.random() * 0.10),
           Math.max(s.depth + 2, 5), -1, col);
