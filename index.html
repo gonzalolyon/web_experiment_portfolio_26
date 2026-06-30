@@ -776,7 +776,7 @@
           this.dead = true;
           return [];
         }
-        this.angle += (Math.random() < 0.5 ? 1 : -1) * (Math.PI * 0.5 + Math.random() * Math.PI * 0.35);
+        this.angle += (Math.random() < 0.5 ? 1 : -1) * (Math.PI * 0.22 + Math.random() * Math.PI * 0.18);
         this.energy *= 0.65;
         this.grace = 10;
       }
@@ -792,7 +792,9 @@
       const wobbleDamp = isTransportCorridor ? 0.72 : isTrunk ? 0.76 : 0.83;
       this.wobble += (Math.random() - 0.5) * wobbleAmp;
       this.wobble *= wobbleDamp;
-      this.wobble  = Math.max(-0.22, Math.min(0.22, this.wobble)); // hard cap
+      // Tighter cap for trunks (smooth fractal arms), looser for fine laterals
+      const wobbleCap = isTrunk ? 0.13 : 0.22;
+      this.wobble  = Math.max(-wobbleCap, Math.min(wobbleCap, this.wobble));
       this.angle  += this.wobble;
 
       // ── APICAL GUIDANCE ──────────────────────────────────
@@ -1058,30 +1060,33 @@
       const baseForkP  = this.targetIdx >= 0 ? 0.065 : 0.072;
       const forkP      = baseForkP * phaseForkMult * (0.7 + sparseFactor * 1.8) * (1 + depthBoost * 0.9);
       if (this.depth < 18 && Math.random() < forkP) {
-        // Biology: lateral branches typically emerge at 45–70° from the parent
-        // axis in most filamentous fungi. Use a peaked (quasi-Gaussian via sum
-        // of two uniforms) distribution centred around that range rather than
-        // purely random spread, which would produce unrealistically shallow
-        // or nearly-parallel side branches.
-        const spreadMag = 0.60 + (Math.random() + Math.random() - 1.0) * 0.45 + depthBoost * 0.25;
-        const spread    = Math.max(0.22, Math.abs(spreadMag)) * (Math.random() < 0.5 ? 1 : -1);
+        // Fractal self-similarity: shallow tips fork at small angles (trunks
+        // barely diverge), deep tips spread wider (fine laterals explore freely).
+        // Symmetric Y-fork: parent deflects slightly opposite the child so the
+        // junction reads as a smooth split rather than a T-junction.
+        const depthSpread = 0.22 + (1 - depthBoost) * 0.48; // 0.22 at depth 0 → 0.70 at depth 6+
+        const spreadMag = depthSpread + (Math.random() + Math.random() - 1.0) * 0.18;
+        const spreadSign = Math.random() < 0.5 ? 1 : -1;
+        const spread     = Math.max(0.12, spreadMag) * spreadSign;
         const childE = this.targetIdx >= 0
           ? Math.min(W, H) * (0.1 + Math.random() * 0.14)
           : this.energy * (0.42 + Math.random() * 0.2);
         born.push(new Tip(this.x, this.y, this.angle + spread,
           childE, this.depth + 1, -1, this.color));
-        if (this.targetIdx < 0) this.energy *= (0.52 + Math.random() * 0.16);
+        // Parent deflects gently opposite — creates Y not T
+        this.angle -= spread * 0.28;
+        if (this.targetIdx < 0) this.energy *= (0.55 + Math.random() * 0.14);
 
-        const fork2P = this.depth < 4 ? 0.55 : this.depth < 8 ? 0.28 : 0.12;
+        const fork2P = this.depth < 4 ? 0.50 : this.depth < 8 ? 0.26 : 0.10;
         if (Math.random() < fork2P) {
-          const spread2Mag = 0.70 + (Math.random() + Math.random() - 1.0) * 0.50 + depthBoost * 0.20;
-          const spread2    = Math.max(0.28, Math.abs(spread2Mag)) * (Math.random() < 0.5 ? 1 : -1);
+          const spread2Mag  = depthSpread + 0.12 + (Math.random() + Math.random() - 1.0) * 0.18;
+          const spread2     = Math.max(0.15, spread2Mag) * -spreadSign; // opposite side
           const child2E = this.targetIdx >= 0
             ? Math.min(W, H) * (0.07 + Math.random() * 0.1)
-            : this.energy * (0.38 + Math.random() * 0.2);
+            : this.energy * (0.36 + Math.random() * 0.18);
           born.push(new Tip(this.x, this.y, this.angle + spread2,
             child2E, this.depth + 1, -1, this.color));
-          if (this.targetIdx < 0) this.energy *= 0.62;
+          if (this.targetIdx < 0) this.energy *= 0.64;
         }
       }
 
