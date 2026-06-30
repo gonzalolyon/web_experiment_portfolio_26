@@ -1066,26 +1066,29 @@
         // Symmetric Y-fork: parent deflects slightly opposite the child so the
         // junction reads as a smooth split rather than a T-junction.
         const depthSpread = 0.14 + (1 - depthBoost) * 0.28; // 0.14 at depth 0 → 0.42 at depth 6+
-        const spreadMag = depthSpread + (Math.random() + Math.random() - 1.0) * 0.18;
-        const spreadSign = Math.random() < 0.5 ? 1 : -1;
-        const spread     = Math.max(0.12, spreadMag) * spreadSign;
+        // Asymmetric fork: each arm gets its own independent angle and energy
+        // so endings are irregular — one arm can be steeper, shorter, or on the
+        // same side as the other, producing natural uneven fractal tips.
+        const spreadA = (depthSpread + (Math.random() + Math.random() - 1.0) * 0.22)
+                        * (Math.random() < 0.5 ? 1 : -1);
+        const parentBias = 0.3 + Math.random() * 0.4; // how much parent deflects (varies per fork)
         const childE = this.targetIdx >= 0
           ? Math.min(W, H) * (0.1 + Math.random() * 0.14)
-          : this.energy * (0.42 + Math.random() * 0.2);
-        // Symmetric Y-fork: both arms diverge equally from current heading
-        born.push(new Tip(this.x, this.y, this.angle + spread * 0.55,
+          : this.energy * (0.38 + Math.random() * 0.24); // unequal energy split
+        born.push(new Tip(this.x, this.y, this.angle + spreadA * (1 - parentBias),
           childE, this.depth + 1, -1, this.color));
-        this.angle -= spread * 0.45;
-        if (this.targetIdx < 0) this.energy *= (0.55 + Math.random() * 0.14);
+        this.angle -= spreadA * parentBias;
+        if (this.targetIdx < 0) this.energy *= (0.52 + Math.random() * 0.18);
 
         const fork2P = this.depth < 4 ? 0.50 : this.depth < 8 ? 0.26 : 0.10;
         if (Math.random() < fork2P) {
-          const spread2Mag  = depthSpread + 0.12 + (Math.random() + Math.random() - 1.0) * 0.18;
-          const spread2     = Math.max(0.15, spread2Mag) * -spreadSign; // opposite side
+          // Second branch: independent angle, random side, different magnitude
+          const spreadB = (depthSpread + 0.08 + (Math.random() + Math.random() - 1.0) * 0.24)
+                          * (Math.random() < 0.5 ? 1 : -1);
           const child2E = this.targetIdx >= 0
             ? Math.min(W, H) * (0.07 + Math.random() * 0.1)
-            : this.energy * (0.36 + Math.random() * 0.18);
-          born.push(new Tip(this.x, this.y, this.angle + spread2,
+            : this.energy * (0.32 + Math.random() * 0.22);
+          born.push(new Tip(this.x, this.y, this.angle + spreadB,
             child2E, this.depth + 1, -1, this.color));
           if (this.targetIdx < 0) this.energy *= 0.64;
         }
