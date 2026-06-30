@@ -768,7 +768,7 @@
       // already attempted to escape — prevents density clustering by letting
       // tips wander through existing material and branch randomly.
       if (this.grace > 0) { this.grace--; }
-      else if (this.targetIdx < 0 && localDensity > (this.depth >= 4 ? 32 : this.depth >= 2 ? 52 : 70)) {
+      else if (this.targetIdx < 0 && localDensity > (this.depth >= 4 ? 55 : this.depth >= 2 ? 62 : 78)) {
         // Shallower/node tips fuse sooner to prevent cluster scribbling;
         // deep exploratory laterals get more room to wander.
         this.escapeAttempts = (this.escapeAttempts || 0) + 1;
@@ -903,16 +903,16 @@
               ? 0.048  // stronger push while tips are still near origin
               : 0.018; // gentle persistent nudge elsewhere
             this.angle += diff * biasPower;
-          } else if (this.depth >= 3) {
-            // All mid/fine tips actively steer toward sparse gaps
+          } else if (this.depth >= 6) {
+            // Fine tips only — gentle gap-seeking to avoid crossing
             let minD = Infinity, bestDa = 0;
-            for (let da = -Math.PI * 0.7; da <= Math.PI * 0.7; da += Math.PI * 0.25) {
+            for (let da = -Math.PI * 0.6; da <= Math.PI * 0.6; da += Math.PI * 0.3) {
               const d = gSample(nutrientGrid,
-                this.x + Math.cos(this.angle + da) * 52,
-                this.y + Math.sin(this.angle + da) * 52, 1);
+                this.x + Math.cos(this.angle + da) * 48,
+                this.y + Math.sin(this.angle + da) * 48, 1);
               if (d < minD) { minD = d; bestDa = da; }
             }
-            if (minD < localDensity - 3) this.angle += bestDa * (this.depth >= 6 ? 0.20 : 0.13);
+            if (minD < localDensity - 4) this.angle += bestDa * 0.12;
           }
         }
       }
