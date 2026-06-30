@@ -782,18 +782,19 @@
       }
 
       // ── ORGANIC WOBBLE ───────────────────────────────────
-      // Reference: real mycelium runs nearly straight between forks — segments
-      // are clean lines, not curves. Keep wobble very low so the fractal
-      // branching structure reads clearly. Fine laterals get slightly more
-      // freedom for organic texture at the edge fringe.
+      // Trunk tips (depth ≤ 2) use faster damping so curvature can't accumulate
+      // into large loops. Deep laterals stay more free. Transport corridors
+      // (phase 2 trunks) straighten further into rhizomorphs.
+      // Wobble is capped so no single tip can enter a tight spiral.
       const isTransportCorridor = (phase === 2 && this.depth <= 2);
       const isTrunk = this.depth <= 2;
-      const wobbleAmp  = isTransportCorridor ? 0.04 : isTrunk ? 0.06 : 0.10;
-      const wobbleDamp = isTransportCorridor ? 0.65 : isTrunk ? 0.70 : 0.76;
+      const wobbleAmp  = isTransportCorridor ? 0.09 : isTrunk ? 0.16 : 0.20;
+      const wobbleDamp = isTransportCorridor ? 0.72 : isTrunk ? 0.76 : 0.83;
       this.wobble += (Math.random() - 0.5) * wobbleAmp;
       this.wobble *= wobbleDamp;
-      const wobbleCap = isTrunk ? 0.07 : 0.13;
-      this.wobble = Math.max(-wobbleCap, Math.min(wobbleCap, this.wobble));
+      // Tighter cap for trunks (smooth fractal arms), looser for fine laterals
+      const wobbleCap = isTrunk ? 0.13 : 0.22;
+      this.wobble  = Math.max(-wobbleCap, Math.min(wobbleCap, this.wobble));
       this.angle  += this.wobble;
 
       // ── APICAL GUIDANCE ──────────────────────────────────
@@ -898,8 +899,8 @@
             while (diff >  Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             const biasPower = phase === 0 && distFromCtr < Math.min(W, H) * 0.18
-              ? 0.060  // stronger push while tips are still near origin
-              : 0.030; // persistent radial nudge — keeps arms pointing outward
+              ? 0.048  // stronger push while tips are still near origin
+              : 0.018; // gentle persistent nudge elsewhere
             this.angle += diff * biasPower;
           } else if (this.depth >= 6) {
             let minD = Infinity, bestDa = 0;
@@ -1056,7 +1057,7 @@
       const sparseFactor = 1 - richFactor;
       // Phase drives branching rate: extension=low, stationary=high, exploitation=highest
       const phaseForkMult = phase === 0 ? 0.45 : phase === 1 ? 1.0 : 1.45;
-      const baseForkP  = this.targetIdx >= 0 ? 0.075 : 0.088;
+      const baseForkP  = this.targetIdx >= 0 ? 0.065 : 0.072;
       const forkP      = baseForkP * phaseForkMult * (0.7 + sparseFactor * 1.8) * (1 + depthBoost * 0.9);
       if (this.depth < 18 && Math.random() < forkP) {
         // Fractal self-similarity: shallow tips fork at small angles (trunks
@@ -1070,12 +1071,10 @@
         const childE = this.targetIdx >= 0
           ? Math.min(W, H) * (0.1 + Math.random() * 0.14)
           : this.energy * (0.42 + Math.random() * 0.2);
-        // Symmetric Y-fork: both arms diverge equally from the current heading.
-        // Parent becomes one arm (deflects -spread*0.45), child is the other arm.
-        // This matches the reference binary-split fractal branching pattern.
-        born.push(new Tip(this.x, this.y, this.angle + spread * 0.55,
+        born.push(new Tip(this.x, this.y, this.angle + spread,
           childE, this.depth + 1, -1, this.color));
-        this.angle -= spread * 0.45;
+        // Minimal parent deflection — keeps parent strand smooth, avoids kinks
+        this.angle -= spread * 0.08;
         if (this.targetIdx < 0) this.energy *= (0.55 + Math.random() * 0.14);
 
         const fork2P = this.depth < 4 ? 0.50 : this.depth < 8 ? 0.26 : 0.10;
