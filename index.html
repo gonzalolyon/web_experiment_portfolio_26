@@ -768,7 +768,7 @@
       // already attempted to escape — prevents density clustering by letting
       // tips wander through existing material and branch randomly.
       if (this.grace > 0) { this.grace--; }
-      else if (this.targetIdx < 0 && localDensity > (this.depth >= 2 ? 78 : 100)) {
+      else if (this.targetIdx < 0 && localDensity > (this.depth >= 2 ? 55 : 72)) {
         // Shallower/node tips fuse sooner to prevent cluster scribbling;
         // deep exploratory laterals get more room to wander.
         this.escapeAttempts = (this.escapeAttempts || 0) + 1;
