@@ -563,8 +563,8 @@
         n.nodeAlpha = Math.min(1, (n.nodeAlpha || 0) + 0.04);
         ctx.globalAlpha = n.nodeAlpha;
         ctx.beginPath();
-        ctx.arc(n.x, n.y, 2, 0, Math.PI * 2);
-        ctx.fillStyle = '#1a1a1a';
+        ctx.arc(n.x, n.y, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = n.color || '#1a1a1a';
         ctx.fill();
       } else {
         ctx.globalAlpha = n.alpha * 0.9;
@@ -750,7 +750,7 @@
       // node: a radial burst of new tips colonises outward from that point.
       for (const n of nutrients) {
         if (n.alpha > 0 && Math.hypot(this.x - n.x, this.y - n.y) < 22) {
-          n.alpha = 0; n.colonised = true; n.nodeAlpha = 0;
+          n.alpha = 0; n.colonised = true; n.nodeAlpha = 0; n.color = this.color;
           // Pulse ripple radiating outward from the consumption point
           pulses.push({ x: n.x, y: n.y, r: 0, alpha: 0.8,
                         color: this.color || 'rgba(180,180,180,1)' });
@@ -804,7 +804,7 @@
   // ── Scatter nutrient dots (white "client" dots) ──────────
   function spawnNutrients() {
     nutrients = [];
-    const count  = 14 + Math.floor(Math.random() * 8); // 14–21 dots
+    const count  = 28 + Math.floor(Math.random() * 14); // 28–41 dots
     const margin = 60;
     const minDistCenter = 90; // keep away from the busy centre
     let attempts = 0;
@@ -922,7 +922,7 @@
           for (let i = 0; i < shoots; i++) {
             const ang = baseAng + (i / shoots) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
             const t   = new Tip(nutrientHit.x, nutrientHit.y, ang,
-              energy * (0.6 + Math.random() * 0.6), 1, -1, null);
+              energy * (0.6 + Math.random() * 0.6), 1, -1, nutrientHit.color);
             t.grace = 30;
             tips.push(t);
           }
