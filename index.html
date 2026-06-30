@@ -488,18 +488,17 @@
   let allSegs   = [];
   let labels    = [];
   let nutrients = [];   // white client dots scattered around the canvas
+  let pulses    = [];   // expanding ripple rings on nutrient consumption
   let animating = false;
   let started   = false;
 
-  // Six divisions spread around the clock
-  // dx/dy: proportional offsets from centre (fraction of W and H)
   const DIVISIONS = [
-    { text: 'Brand Identity',  dx: -0.232, dy: -0.055, color: '#E8854A' },  // left-centre
-    { text: 'Photography',     dx:  0.335, dy: -0.347, color: '#4A82C4' },  // upper-right
-    { text: 'Motion & Video',  dx:  0.174, dy: -0.187, color: '#8B5FAF' },  // right
-    { text: 'Personal',        dx: -0.320, dy:  0.200, color: '#C4A832' },  // lower-left
-    { text: 'Environmental',   dx: -0.257, dy: -0.309, color: '#4A9E6A' },  // upper-left
-    { text: 'Web & Digital',   dx:  0.060, dy:  0.127, color: '#3AABB0' },  // lower-right
+    { text: 'Brand Identity',  color: '#E8854A' },
+    { text: 'Photography',     color: '#4A82C4' },
+    { text: 'Motion & Video',  color: '#8B5FAF' },
+    { text: 'Personal',        color: '#C4A832' },
+    { text: 'Environmental',   color: '#4A9E6A' },
+    { text: 'Web & Digital',   color: '#3AABB0' },
   ];
 
   // ── Resize ──────────────────────────────────────────────
@@ -580,6 +579,21 @@
     }
     ctx.globalAlpha = 1;
 
+    // Consumption pulse rings
+    for (const p of pulses) {
+      ctx.globalAlpha = p.alpha * 0.55;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      if (p.color && p.color !== 'rgba(180,180,180,1)') {
+        ctx.strokeStyle = p.color;
+      } else {
+        ctx.strokeStyle = 'rgba(26,26,26,0.7)';
+      }
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
     // Centre dot
     ctx.beginPath();
     ctx.arc(cx, cy, 4, 0, Math.PI * 2);
@@ -652,12 +666,28 @@
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.angle += diff * Math.min(0.16, 6 / dist);
       } else {
-        // Free tip: gentle outward bias
-        const toCtr = Math.atan2(cy - this.y, cx - this.x);
-        let diff = toCtr - this.angle;
-        while (diff >  Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        if (Math.abs(diff) < Math.PI * 0.5) this.angle -= diff * 0.07;
+        // Free tip: sense nearest unconsumed nutrient and steer toward it weakly
+        let nearestDist = Infinity, nearestN = null;
+        for (const n of nutrients) {
+          if (n.alpha <= 0) continue;
+          const d = Math.hypot(n.x - this.x, n.y - this.y);
+          if (d < 220 && d < nearestDist) { nearestDist = d; nearestN = n; }
+        }
+        if (nearestN) {
+          const toN = Math.atan2(nearestN.y - this.y, nearestN.x - this.x);
+          let diff = toN - this.angle;
+          while (diff >  Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          // Gentle pull — gets slightly stronger as it closes in
+          this.angle += diff * Math.min(0.07, 3 / nearestDist);
+        } else {
+          // No nearby nutrient: gentle outward bias as before
+          const toCtr = Math.atan2(cy - this.y, cx - this.x);
+          let diff = toCtr - this.angle;
+          while (diff >  Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          if (Math.abs(diff) < Math.PI * 0.5) this.angle -= diff * 0.07;
+        }
       }
 
       // ── BOUNDARY SENSING ─────────────────────────────────
@@ -720,7 +750,10 @@
       // node: a radial burst of new tips colonises outward from that point.
       for (const n of nutrients) {
         if (n.alpha > 0 && Math.hypot(this.x - n.x, this.y - n.y) < 22) {
-          n.alpha = 0; n.colonised = true; n.nodeAlpha = 0; // consumed → becomes a node
+          n.alpha = 0; n.colonised = true; n.nodeAlpha = 0;
+          // Pulse ripple radiating outward from the consumption point
+          pulses.push({ x: n.x, y: n.y, r: 0, alpha: 0.8,
+                        color: this.color || 'rgba(180,180,180,1)' });
           const shoots   = 5 + Math.floor(Math.random() * 4);
           const baseAng  = Math.random() * Math.PI * 2;
           const shootE   = Math.min(W, H) * 0.15;
@@ -738,18 +771,29 @@
     }
   }
 
-  // ── Build label objects ───────────────────────────────────
+  // ── Build label objects with random well-spread positions ──
   function spawnLabels() {
+    // Generate 6 angles, each at least 40° from its neighbours,
+    // by shuffling evenly-spaced slots with per-slot jitter.
+    const slotSize = (Math.PI * 2) / DIVISIONS.length;
+    const offset   = Math.random() * Math.PI * 2; // random global rotation
+    const angles   = DIVISIONS.map((_, i) =>
+      offset + i * slotSize + (Math.random() - 0.5) * slotSize * 0.7
+    );
+
     labels = DIVISIONS.map((d, i) => {
-      const ax = cx + d.dx * W;
-      const ay = cy + d.dy * H;
-      const norm = Math.hypot(d.dx, d.dy) || 1;
+      const angle = angles[i];
+      // Variable radius: 28–42% of the shorter canvas dimension
+      const r  = Math.min(W, H) * (0.28 + Math.random() * 0.14);
+      const ax = cx + Math.cos(angle) * r;
+      const ay = cy + Math.sin(angle) * r;
+      const tr = r + 22;
       return {
         text:    d.text,
         color:   d.color,
         ax, ay,
-        tx:      ax + (d.dx / norm) * 22,
-        ty:      ay + (d.dy / norm) * 22 + 10,
+        tx:      cx + Math.cos(angle) * tr,
+        ty:      cy + Math.sin(angle) * tr + 10,
         alpha:   0,
         arrived: false,
         index:   i,
@@ -787,9 +831,13 @@
       if (lb.arrived) lb.alpha = Math.min(1, lb.alpha + 0.022);
     }
 
+    // Advance pulse rings
+    for (const p of pulses) { p.r += 2.2; p.alpha -= 0.022; }
+    pulses = pulses.filter(p => p.alpha > 0);
+
     draw();
 
-    if (tips.length > 0 || labels.some(l => l.arrived && l.alpha < 1)) {
+    if (tips.length > 0 || pulses.length > 0 || labels.some(l => l.arrived && l.alpha < 1)) {
       requestAnimationFrame(animate);
     } else {
       animating = false;
