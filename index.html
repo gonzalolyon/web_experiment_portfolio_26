@@ -790,11 +790,11 @@
       const isTrunk = this.depth <= 2;
       // Rounded organic curves: moderate wobble so segments arc gently
       // rather than running straight. Trunks curve softly, fine tips more freely.
-      const wobbleAmp  = isTransportCorridor ? 0.07 : isTrunk ? 0.13 : 0.18;
-      const wobbleDamp = isTransportCorridor ? 0.70 : isTrunk ? 0.78 : 0.82;
+      const wobbleAmp  = isTransportCorridor ? 0.05 : isTrunk ? 0.09 : 0.13;
+      const wobbleDamp = isTransportCorridor ? 0.68 : isTrunk ? 0.82 : 0.86;
       this.wobble += (Math.random() - 0.5) * wobbleAmp;
       this.wobble *= wobbleDamp;
-      const wobbleCap = isTrunk ? 0.11 : 0.18;
+      const wobbleCap = isTrunk ? 0.09 : 0.14;
       this.wobble  = Math.max(-wobbleCap, Math.min(wobbleCap, this.wobble));
       this.angle  += this.wobble;
 
