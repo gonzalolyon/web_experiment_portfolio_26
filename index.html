@@ -788,12 +788,13 @@
       // Wobble is capped so no single tip can enter a tight spiral.
       const isTransportCorridor = (phase === 2 && this.depth <= 2);
       const isTrunk = this.depth <= 2;
-      // Reference: real mycelium runs nearly straight between forks.
-      const wobbleAmp  = isTransportCorridor ? 0.04 : isTrunk ? 0.06 : 0.10;
-      const wobbleDamp = isTransportCorridor ? 0.65 : isTrunk ? 0.68 : 0.76;
+      // Rounded organic curves: moderate wobble so segments arc gently
+      // rather than running straight. Trunks curve softly, fine tips more freely.
+      const wobbleAmp  = isTransportCorridor ? 0.07 : isTrunk ? 0.13 : 0.18;
+      const wobbleDamp = isTransportCorridor ? 0.70 : isTrunk ? 0.78 : 0.82;
       this.wobble += (Math.random() - 0.5) * wobbleAmp;
       this.wobble *= wobbleDamp;
-      const wobbleCap = isTrunk ? 0.07 : 0.13;
+      const wobbleCap = isTrunk ? 0.11 : 0.18;
       this.wobble  = Math.max(-wobbleCap, Math.min(wobbleCap, this.wobble));
       this.angle  += this.wobble;
 
