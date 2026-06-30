@@ -782,13 +782,17 @@
       }
 
       // ── ORGANIC WOBBLE ───────────────────────────────────
-      // Biology: transport corridors (shallow depth, phase 2) straighten out as
-      // they thicken into rhizomorphs. Exploratory frontier tips stay wavy.
+      // Trunk tips (depth ≤ 2) use faster damping so curvature can't accumulate
+      // into large loops. Deep laterals stay more free. Transport corridors
+      // (phase 2 trunks) straighten further into rhizomorphs.
+      // Wobble is capped so no single tip can enter a tight spiral.
       const isTransportCorridor = (phase === 2 && this.depth <= 2);
-      const wobbleAmp  = isTransportCorridor ? 0.10 : 0.20;
-      const wobbleDamp = isTransportCorridor ? 0.76 : 0.83;
+      const isTrunk = this.depth <= 2;
+      const wobbleAmp  = isTransportCorridor ? 0.09 : isTrunk ? 0.16 : 0.20;
+      const wobbleDamp = isTransportCorridor ? 0.72 : isTrunk ? 0.76 : 0.83;
       this.wobble += (Math.random() - 0.5) * wobbleAmp;
       this.wobble *= wobbleDamp;
+      this.wobble  = Math.max(-0.22, Math.min(0.22, this.wobble)); // hard cap
       this.angle  += this.wobble;
 
       // ── APICAL GUIDANCE ──────────────────────────────────
@@ -884,16 +888,18 @@
           //    apart quickly rather than overlapping in a dense knot.
           //    Later phases: only correct when curling sharply back to center.
           if (this.depth <= 2) {
-            const toCtr = Math.atan2(cy - this.y, cx - this.x);
-            let diff = toCtr - this.angle;
+            // Continuous soft outward bias: always nudge trunk tips away from
+            // center proportional to how far off-radial they are. This prevents
+            // large loops without forcing straight radial lines — wobble still
+            // dominates at small deviations, only loops are suppressed.
+            const outward = Math.atan2(this.y - cy, this.x - cx); // away from center
+            let diff = outward - this.angle;
             while (diff >  Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            if (phase === 0 && distFromCtr < Math.min(W, H) * 0.18) {
-              // Active radial push in center during extension phase
-              this.angle -= diff * 0.045;
-            } else if (Math.abs(diff) > Math.PI * 0.65) {
-              this.angle -= diff * 0.022;
-            }
+            const biasPower = phase === 0 && distFromCtr < Math.min(W, H) * 0.18
+              ? 0.048  // stronger push while tips are still near origin
+              : 0.018; // gentle persistent nudge elsewhere
+            this.angle += diff * biasPower;
           } else if (this.depth >= 6) {
             let minD = Infinity, bestDa = 0;
             for (let da = -Math.PI * 0.6; da <= Math.PI * 0.6; da += Math.PI * 0.3) {
