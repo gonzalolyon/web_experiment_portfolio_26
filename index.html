@@ -589,9 +589,16 @@
     // First pass: draw all segments sharp (no blur), age-faded
     for (const s of allSegs) {
       const age      = frameCount - (s.born ?? frameCount);
-      const ageFade  = Math.max(0.12, 1 - age / 900); // fade to 12% over ~900 frames
+      // Fade more aggressively near center to prevent solid blob — older segments
+      // near origin become very faint, revealing the fine thread structure.
+      const distFromCenter = Math.hypot(((s.x1+s.x2)/2) - cx, ((s.y1+s.y2)/2) - cy);
+      const centerPenalty  = Math.max(0, 1 - distFromCenter / (Math.min(W,H) * 0.12));
+      const ageFade  = Math.max(0.06, (1 - age / 700) - centerPenalty * 0.55);
       const baseA    = s.a ?? 0.75;
       const drawA    = baseA * ageFade;
+
+      // Hierarchical line weight: depth 0 trunk → thicker; deeper laterals → thinner
+      const depthThin = s.depth !== undefined ? Math.max(0.18, (s.w ?? 0.75) - s.depth * 0.02) : (s.w ?? 0.75);
 
       if (dark) {
         if (s.color) {
@@ -612,7 +619,7 @@
           ctx.strokeStyle = `rgba(26,26,26,${drawA})`;
         }
       }
-      ctx.lineWidth = s.w ?? 0.75;
+      ctx.lineWidth = depthThin;
       ctx.beginPath();
       ctx.moveTo(s.x1, s.y1);
       ctx.lineTo(s.x2, s.y2);
@@ -736,7 +743,7 @@
       // Free tips entering a very dense network fuse and stop,
       // creating loops rather than endless redundant growth.
       if (this.grace > 0) { this.grace--; }
-      else if (this.targetIdx < 0 && localDensity > 38) {
+      else if (this.targetIdx < 0 && localDensity > 55) {
         this.dead = true;
         return [];
       }
@@ -824,12 +831,9 @@
             }
           }
 
-          // 4. Outward exploration bias
-          const toCtr = Math.atan2(cy - this.y, cx - this.x);
-          let diff = toCtr - this.angle;
-          while (diff >  Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          if (Math.abs(diff) < Math.PI * 0.5) this.angle -= diff * 0.07;
+          // 4. Lateral wandering bias — tips meander sideways rather than
+          //    racing outward, which fills the space between main strands.
+          this.angle += (Math.random() - 0.5) * 0.18;
         }
       }
 
@@ -877,7 +881,7 @@
         this.dead = true; return [];
       }
 
-      allSegs.push({ x1: this.x, y1: this.y, x2: nx, y2: ny, w: this.lw, a: this.la, color: this.color, born: frameCount });
+      allSegs.push({ x1: this.x, y1: this.y, x2: nx, y2: ny, w: this.lw, a: this.la, color: this.color, born: frameCount, depth: this.depth });
       gAdd(nx, ny, this.color); // register new material in the nutrient map
       this.x = nx;
       this.y = ny;
@@ -887,26 +891,32 @@
 
       // ── BRANCHING ─────────────────────────────────────────
       const born = [];
-      // Shallow tips fork more aggressively to build the mid-range web;
-      // deeper tips stay sparser so the ends don't clump.
-      const depthBoost = Math.max(0, 1 - this.depth / 5); // 1→0 over first 5 depths
-      const baseForkP  = this.targetIdx >= 0 ? 0.006 : 0.038 + this.depth * 0.003;
-      const forkP      = baseForkP * (0.6 + richFactor * 2.2) * (1 + depthBoost * 0.8);
-      if (this.energy > 8 && this.depth < 14 && Math.random() < forkP) {
-        // Wider lateral spread at shallow depths, tighter at tips
-        const maxSpread = 0.55 + depthBoost * 0.7; // up to ~1.25 rad (~72°) near center
-        const spread    = (0.28 + Math.random() * maxSpread) * (Math.random() < 0.5 ? 1 : -1);
-        const childE    = this.energy * (0.38 + Math.random() * 0.22);
+      const depthBoost = Math.max(0, 1 - this.depth / 6);
+      // Branch more in sparse areas (fill gaps), less where already dense.
+      // sparseFactor is 1 in empty space, 0 in packed zones.
+      const sparseFactor = 1 - richFactor;
+      const baseForkP  = this.targetIdx >= 0 ? 0.065 : 0.072;
+      const forkP      = baseForkP * (0.7 + sparseFactor * 1.8) * (1 + depthBoost * 0.9);
+      if (this.depth < 18 && Math.random() < forkP) {
+        const maxSpread = 0.7 + depthBoost * 0.9;
+        const spread    = (0.25 + Math.random() * maxSpread) * (Math.random() < 0.5 ? 1 : -1);
+        const childE = this.targetIdx >= 0
+          ? Math.min(W, H) * (0.1 + Math.random() * 0.14)
+          : this.energy * (0.42 + Math.random() * 0.2);
         born.push(new Tip(this.x, this.y, this.angle + spread,
           childE, this.depth + 1, -1, this.color));
-        this.energy *= (0.55 + Math.random() * 0.18);
+        if (this.targetIdx < 0) this.energy *= (0.52 + Math.random() * 0.16);
 
-        // Occasionally spawn a second branch for denser cross-linking
-        if (this.depth < 4 && Math.random() < 0.35) {
-          const spread2 = (0.5 + Math.random() * 0.6) * (Math.random() < 0.5 ? 1 : -1);
+        // Second branch — fires frequently at shallow depths, occasionally deeper
+        const fork2P = this.depth < 4 ? 0.55 : this.depth < 8 ? 0.28 : 0.12;
+        if (Math.random() < fork2P) {
+          const spread2 = (0.4 + Math.random() * 0.9) * (Math.random() < 0.5 ? 1 : -1);
+          const child2E = this.targetIdx >= 0
+            ? Math.min(W, H) * (0.07 + Math.random() * 0.1)
+            : this.energy * (0.38 + Math.random() * 0.2);
           born.push(new Tip(this.x, this.y, this.angle + spread2,
-            this.energy * (0.35 + Math.random() * 0.2), this.depth + 1, -1, this.color));
-          this.energy *= 0.65;
+            child2E, this.depth + 1, -1, this.color));
+          if (this.targetIdx < 0) this.energy *= 0.62;
         }
       }
 
@@ -994,7 +1004,7 @@
     tips.push(...born);
     tips = tips.filter(t => !t.dead);
     // Enforce tip cap; always preserve guided tips so all nodes are guaranteed to arrive
-    const MAX_TIPS = 380;
+    const MAX_TIPS = 600;
     if (tips.length > MAX_TIPS) {
       const guidedTips = tips.filter(t => t.targetIdx >= 0);
       const freeTips   = tips.filter(t => t.targetIdx < 0);
@@ -1053,14 +1063,13 @@
       }
     }
 
-    // Spawn a mix: some short-range tips that branch densely near center,
-    // some medium-range that fill the mid-zone, fewer long explorers.
-    const numFree = 14 + Math.floor(Math.random() * 8);
+    // Dense free tips that fill the space between main strands.
+    const numFree = 40 + Math.floor(Math.random() * 10);
     for (let i = 0; i < numFree; i++) {
       const rangeBias = Math.random();
-      const energyScale = rangeBias < 0.45 ? (0.2 + Math.random() * 0.25)  // short
-                        : rangeBias < 0.80 ? (0.45 + Math.random() * 0.35)  // medium
-                        :                    (0.8  + Math.random() * 0.5);   // long explorer
+      const energyScale = rangeBias < 0.45 ? (0.12 + Math.random() * 0.18)  // short — most
+                        : rangeBias < 0.80 ? (0.3  + Math.random() * 0.35)  // medium
+                        :                    (0.55 + Math.random() * 0.4);   // long
       const t = new Tip(cx, cy, Math.random() * Math.PI * 2,
         energy * energyScale, 0, -1);
       t.grace = 38;
@@ -1072,25 +1081,32 @@
   function growFromNode(lb) {
     const energy = Math.min(W, H) * 0.18;
 
-    // Aim toward 2 closest neighbours to weave inter-node connections
+    // Aim toward 3 closest neighbours to weave inter-node connections
     const neighbors = labels
       .filter(l => l !== lb)
       .sort((a, b) => Math.hypot(a.ax - lb.ax, a.ay - lb.ay) - Math.hypot(b.ax - lb.ax, b.ay - lb.ay))
-      .slice(0, 2);
+      .slice(0, 3);
     for (const nb of neighbors) {
       const toNb = Math.atan2(nb.ay - lb.ay, nb.ax - lb.ax);
-      const t = new Tip(lb.ax, lb.ay, toNb + (Math.random() - 0.5) * 0.6,
-        energy * (0.5 + Math.random() * 0.4), 0, -1, lb.color);
-      t.grace = 50;
-      tips.push(t);
+      // 2 tips per neighbour for redundancy and lateral fill
+      for (let k = 0; k < 2; k++) {
+        const t = new Tip(lb.ax, lb.ay, toNb + (Math.random() - 0.5) * 0.8,
+          energy * (0.45 + Math.random() * 0.45), 0, -1, lb.color);
+        t.grace = 50;
+        tips.push(t);
+      }
     }
-    // Radial burst for local density
-    const numLocal = 5 + Math.floor(Math.random() * 3);
-    const baseAngle = Math.random() * Math.PI * 2;
+    // Asymmetric local burst — bias toward 1-2 dominant directions, irregular spread
+    const numLocal  = 6 + Math.floor(Math.random() * 4);
+    const dominant1 = Math.random() * Math.PI * 2;
+    const dominant2 = dominant1 + Math.PI * (0.4 + Math.random() * 0.8);
     for (let i = 0; i < numLocal; i++) {
-      const angle = baseAngle + (i / numLocal) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
-      const t = new Tip(lb.ax, lb.ay, angle,
-        energy * (0.25 + Math.random() * 0.3), 0, -1, lb.color);
+      // Cluster angles around the two dominant directions with spread
+      const base  = Math.random() < 0.6 ? dominant1 : dominant2;
+      const angle = base + (Math.random() - 0.5) * (0.9 + Math.random() * 0.8);
+      // Irregular energy — a couple of long arms, rest short
+      const eScale = Math.random() < 0.25 ? (0.35 + Math.random() * 0.3) : (0.1 + Math.random() * 0.2);
+      const t = new Tip(lb.ax, lb.ay, angle, energy * eScale, 1, -1, lb.color);
       t.grace = 50;
       tips.push(t);
     }
@@ -1110,8 +1126,8 @@
       const a1 = nodeAngles[i];
       const a2 = nodeAngles[(i + 1) % nodeAngles.length];
       const gap = ((a2 - a1) + Math.PI * 2) % (Math.PI * 2);
-      // Fire 3-5 tips into each gap between nodes
-      const inGap = 3 + Math.floor(gap / 0.6);
+      // Fire 6-10 tips into each gap between nodes
+      const inGap = 6 + Math.floor(gap / 0.45);
       for (let j = 0; j < inGap; j++) {
         const ang = a1 + gap * ((j + 0.5 + (Math.random() - 0.5) * 0.4) / inGap);
         const t = new Tip(cx, cy, ang,
@@ -1121,15 +1137,38 @@
       }
     }
 
-    // From each node: bridge toward center and toward two closest neighbours
+    // From each node: bridge toward center
     for (const lb of labels) {
-      // Toward center
       const toCenter = Math.atan2(cy - lb.ay, cx - lb.ax);
-      for (let k = 0; k < 3; k++) {
-        const t = new Tip(lb.ax, lb.ay, toCenter + (Math.random() - 0.5) * 0.8,
-          energy * (0.3 + Math.random() * 0.3), 0, -1, lb.color);
+      for (let k = 0; k < 4; k++) {
+        const t = new Tip(lb.ax, lb.ay, toCenter + (Math.random() - 0.5) * 1.0,
+          energy * (0.25 + Math.random() * 0.45), 0, -1, lb.color);
         t.grace = 50;
         tips.push(t);
+      }
+    }
+
+    // Direct node-to-node bridges — every pair within 60% of canvas diagonal
+    const maxBridgeDist = Math.hypot(W, H) * 0.6;
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i + 1; j < labels.length; j++) {
+        const la = labels[i], lb = labels[j];
+        const d  = Math.hypot(la.ax - lb.ax, la.ay - lb.ay);
+        if (d > maxBridgeDist) continue;
+        const distFactor = 1 - d / maxBridgeDist;
+        // More tips for closer pairs; use both endpoint colours
+        const numBridge = 2 + Math.round(distFactor * 3);
+        for (let k = 0; k < numBridge; k++) {
+          const ang = Math.atan2(lb.ay - la.ay, lb.ax - la.ax) + (Math.random() - 0.5) * 0.7;
+          const t = new Tip(la.ax, la.ay, ang, d * (0.55 + Math.random() * 0.35), 1, -1, la.color);
+          t.grace = 55;
+          tips.push(t);
+          // Mirror from the other end
+          const ang2 = Math.atan2(la.ay - lb.ay, la.ax - lb.ax) + (Math.random() - 0.5) * 0.7;
+          const t2 = new Tip(lb.ax, lb.ay, ang2, d * (0.55 + Math.random() * 0.35), 1, -1, lb.color);
+          t2.grace = 55;
+          tips.push(t2);
+        }
       }
     }
 
