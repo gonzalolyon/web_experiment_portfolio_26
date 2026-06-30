@@ -788,12 +788,12 @@
       // Wobble is capped so no single tip can enter a tight spiral.
       const isTransportCorridor = (phase === 2 && this.depth <= 2);
       const isTrunk = this.depth <= 2;
-      const wobbleAmp  = isTransportCorridor ? 0.09 : isTrunk ? 0.16 : 0.20;
-      const wobbleDamp = isTransportCorridor ? 0.72 : isTrunk ? 0.76 : 0.83;
+      // Reference: real mycelium runs nearly straight between forks.
+      const wobbleAmp  = isTransportCorridor ? 0.04 : isTrunk ? 0.06 : 0.10;
+      const wobbleDamp = isTransportCorridor ? 0.65 : isTrunk ? 0.68 : 0.76;
       this.wobble += (Math.random() - 0.5) * wobbleAmp;
       this.wobble *= wobbleDamp;
-      // Tighter cap for trunks (smooth fractal arms), looser for fine laterals
-      const wobbleCap = isTrunk ? 0.13 : 0.22;
+      const wobbleCap = isTrunk ? 0.07 : 0.13;
       this.wobble  = Math.max(-wobbleCap, Math.min(wobbleCap, this.wobble));
       this.angle  += this.wobble;
 
@@ -1071,10 +1071,10 @@
         const childE = this.targetIdx >= 0
           ? Math.min(W, H) * (0.1 + Math.random() * 0.14)
           : this.energy * (0.42 + Math.random() * 0.2);
-        born.push(new Tip(this.x, this.y, this.angle + spread,
+        // Symmetric Y-fork: both arms diverge equally from current heading
+        born.push(new Tip(this.x, this.y, this.angle + spread * 0.55,
           childE, this.depth + 1, -1, this.color));
-        // Minimal parent deflection — keeps parent strand smooth, avoids kinks
-        this.angle -= spread * 0.08;
+        this.angle -= spread * 0.45;
         if (this.targetIdx < 0) this.energy *= (0.55 + Math.random() * 0.14);
 
         const fork2P = this.depth < 4 ? 0.50 : this.depth < 8 ? 0.26 : 0.10;
