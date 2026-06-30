@@ -768,7 +768,7 @@
       // already attempted to escape — prevents density clustering by letting
       // tips wander through existing material and branch randomly.
       if (this.grace > 0) { this.grace--; }
-      else if (this.targetIdx < 0 && localDensity > (this.depth >= 2 ? 90 : 115)) {
+      else if (this.targetIdx < 0 && localDensity > (this.depth >= 2 ? 78 : 100)) {
         // Shallower/node tips fuse sooner to prevent cluster scribbling;
         // deep exploratory laterals get more room to wander.
         this.escapeAttempts = (this.escapeAttempts || 0) + 1;
@@ -871,7 +871,7 @@
               const diff = rightD - leftD;
               if (Math.abs(diff) > 1.5) {
                 if (isEdge) {
-                  this.angle -= Math.sign(diff) * 0.04; // gentler — wobble still dominates
+                  this.angle -= Math.sign(diff) * 0.07; // stronger divergence at frontier
                 } else {
                   this.angle += Math.sign(diff) * 0.05;
                 }
@@ -879,15 +879,21 @@
             }
           }
 
-          // 4. Trunk tips: very gentle outward nudge only when actively curling
-          //    back toward center (> 120°). Prevents big loops without forcing
-          //    radial lines. Deep laterals seek gaps.
+          // 4. Trunk tips: outward bias.
+          //    Phase 0 near center: stronger push so 22 co-located tips spread
+          //    apart quickly rather than overlapping in a dense knot.
+          //    Later phases: only correct when curling sharply back to center.
           if (this.depth <= 2) {
             const toCtr = Math.atan2(cy - this.y, cx - this.x);
             let diff = toCtr - this.angle;
             while (diff >  Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            if (Math.abs(diff) > Math.PI * 0.65) this.angle -= diff * 0.022;
+            if (phase === 0 && distFromCtr < Math.min(W, H) * 0.18) {
+              // Active radial push in center during extension phase
+              this.angle -= diff * 0.045;
+            } else if (Math.abs(diff) > Math.PI * 0.65) {
+              this.angle -= diff * 0.022;
+            }
           } else if (this.depth >= 6) {
             let minD = Infinity, bestDa = 0;
             for (let da = -Math.PI * 0.6; da <= Math.PI * 0.6; da += Math.PI * 0.3) {
