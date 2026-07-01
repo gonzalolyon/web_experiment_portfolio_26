@@ -548,6 +548,7 @@
   let nutrients = [];   // white client dots scattered around the canvas
   let pulses    = [];   // expanding ripple rings on nutrient consumption
   let signals   = [];   // { x, y, color, strength } — nutrient-find broadcasts between siblings
+  let tipDots   = [];   // { x, y, r, alpha, color } — small glowing terminal dots at strand ends
   let animating = false;
   let started   = false;
 
@@ -685,6 +686,30 @@
     }
     ctx.globalAlpha = 1;
 
+    // Terminal tip dots — small glowing nodes marking each strand's end,
+    // like the bright tips in the bioluminescent reference illustration.
+    for (const d of tipDots) {
+      if (d.alpha <= 0) continue;
+      const dotColor = d.color
+        ? d.color
+        : (dark ? 'rgba(200,220,255,1)' : 'rgba(26,26,26,1)');
+      ctx.globalAlpha = d.alpha;
+      const glowR = d.r * 3;
+      const grad = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, glowR);
+      grad.addColorStop(0, dotColor);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      // Bright core
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fillStyle = dotColor;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
     // Consumption pulse rings
     for (const p of pulses) {
       ctx.globalAlpha = p.alpha * 0.55;
@@ -732,7 +757,19 @@
     }
 
     step() {
-      if (this.dead || this.energy <= 0) { this.dead = true; return []; }
+      if (this.dead || this.energy <= 0) {
+        // Natural end-of-growth (energy depletion, not anastomosis/boundary
+        // kill) — mark the terminal point with a small glowing dot, like the
+        // bright tip nodes in the reference illustration.
+        if (!this.dead && this.depth >= 2) {
+          tipDots.push({ x: this.x, y: this.y,
+            r: Math.max(0.9, this.lw * 1.6),
+            alpha: 0, targetAlpha: 0.85 + Math.random() * 0.15,
+            color: this.color });
+        }
+        this.dead = true;
+        return [];
+      }
 
       // ── NUTRIENT SENSING ─────────────────────────────────
       // Sample local branch density as a proxy for nutrient richness.
@@ -1036,6 +1073,11 @@
     for (const p of pulses) { p.r += 2.2; p.alpha -= 0.022; }
     pulses = pulses.filter(p => p.alpha > 0);
 
+    // Fade in terminal tip dots
+    for (const d of tipDots) {
+      if (d.alpha < d.targetAlpha) d.alpha = Math.min(d.targetAlpha, d.alpha + 0.05);
+    }
+
     // Decay inter-species signals
     for (const s of signals) s.strength -= 0.006;
     signals = signals.filter(s => s.strength > 0);
@@ -1048,7 +1090,8 @@
 
     draw();
 
-    if (tips.length > 0 || pulses.length > 0 || labels.some(l => l.arrived && l.alpha < 1) || (!fillWaveFired && started && labels.length > 0 && labels.every(l => l.arrived))) {
+    const dotsFading = tipDots.some(d => d.alpha < d.targetAlpha);
+    if (tips.length > 0 || pulses.length > 0 || dotsFading || labels.some(l => l.arrived && l.alpha < 1) || (!fillWaveFired && started && labels.length > 0 && labels.every(l => l.arrived))) {
       requestAnimationFrame(animate);
     } else {
       animating = false;
