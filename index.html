@@ -541,7 +541,6 @@
   let W, H, cx, cy;
   let showCenterDot = false;
   let frameCount    = 0;
-  let startFrame    = 0;  // frame when animation began — used for phase timing
   let fillWaveFired = false;
   let tips      = [];
   let allSegs   = [];
@@ -549,7 +548,6 @@
   let nutrients = [];   // white client dots scattered around the canvas
   let pulses    = [];   // expanding ripple rings on nutrient consumption
   let signals   = [];   // { x, y, color, strength } — nutrient-find broadcasts between siblings
-  let loopJunctions = []; // explicit loop-closure dots where tips fused with existing strands
   let animating = false;
   let started   = false;
 
@@ -574,7 +572,6 @@
     cx = W / 2;
     cy = H / 2;
     resetGrids();
-    loopJunctions = [];
     showCenterDot = true;
     draw();
   }
@@ -589,40 +586,44 @@
     ctx.lineCap  = 'round';
     ctx.lineJoin = 'round';
 
-    // First pass: draw all segments
-    // Trunk (depth 0-1): thick, slow-fading permanent highways
-    // Laterals (depth 4+): gossamer threads that fade quickly
+    // First pass: draw all segments sharp (no blur), age-faded
     for (const s of allSegs) {
-      const age      = frameCount - s.born;
-      const fadeLife = s.fadeLife ?? 700;
-      const ageFade  = Math.max(0, 1 - age / fadeLife);
-      const drawA    = Math.max(0, (s.a ?? 0.75) * (ageFade - (s.cPen ?? 0) * 0.55));
-      if (drawA < 0.04) continue;
+      const age      = frameCount - (s.born ?? frameCount);
+      // Fade more aggressively near center to prevent solid blob — older segments
+      // near origin become very faint, revealing the fine thread structure.
+      const distFromCenter = Math.hypot(((s.x1+s.x2)/2) - cx, ((s.y1+s.y2)/2) - cy);
+      const centerPenalty  = Math.max(0, 1 - distFromCenter / (Math.min(W,H) * 0.12));
+      const ageFade  = Math.max(0.06, (1 - age / 700) - centerPenalty * 0.55);
+      const baseA    = s.a ?? 0.75;
+      const drawA    = baseA * ageFade;
+
+      // Hierarchical line weight: depth 0 trunk → thicker; deeper laterals → thinner
+      const depthThin = s.depth !== undefined ? Math.max(0.18, (s.w ?? 0.75) - s.depth * 0.02) : (s.w ?? 0.75);
 
       if (dark) {
-        ctx.strokeStyle = s.isColor
-          ? `rgba(${s.r},${s.g},${s.b},${Math.min(0.96, drawA * 0.9).toFixed(3)})`
-          : `rgba(180,210,255,${drawA.toFixed(3)})`;
+        if (s.color) {
+          const r = parseInt(s.color.slice(1,3),16);
+          const g = parseInt(s.color.slice(3,5),16);
+          const b = parseInt(s.color.slice(5,7),16);
+          ctx.strokeStyle = `rgba(${r},${g},${b},${drawA * 0.9})`;
+        } else {
+          ctx.strokeStyle = `rgba(180,210,255,${drawA})`;
+        }
       } else {
-        ctx.strokeStyle = s.isColor
-          ? `rgba(${s.r},${s.g},${s.b},${drawA.toFixed(3)})`
-          : `rgba(26,26,26,${drawA.toFixed(3)})`;
+        if (s.color) {
+          const r = parseInt(s.color.slice(1,3),16);
+          const g = parseInt(s.color.slice(3,5),16);
+          const b = parseInt(s.color.slice(5,7),16);
+          ctx.strokeStyle = `rgba(${r},${g},${b},${drawA})`;
+        } else {
+          ctx.strokeStyle = `rgba(26,26,26,${drawA})`;
+        }
       }
-      ctx.lineWidth = s.w;
+      ctx.lineWidth = depthThin;
       ctx.beginPath();
       ctx.moveTo(s.x1, s.y1);
       ctx.lineTo(s.x2, s.y2);
       ctx.stroke();
-    }
-
-    // Anastomosis junction dots — small filled circles where tips fused with strands
-    for (const j of loopJunctions) {
-      ctx.beginPath();
-      ctx.arc(j.x, j.y, 1.8, 0, Math.PI * 2);
-      ctx.fillStyle = dark
-        ? `rgba(${j.r},${j.g},${j.b},0.7)`
-        : `rgba(${j.r},${j.g},${j.b},0.55)`;
-      ctx.fill();
     }
 
 
@@ -715,22 +716,9 @@
       this.depth     = depth;
       this.dead      = false;
       this.wobble    = 0;
-      this.baseSpeed = Math.max(0.7, 2.4 - depth * 0.22);
-      // Exponential thinning: trunk (depth 0-1) = thick highway;
-      // laterals thin rapidly — depth 4+ becomes gossamer exploratory threads
-      this.lw = depth === 0 ? 1.4
-              : depth === 1 ? 0.9
-              : depth === 2 ? 0.56
-              : depth === 3 ? 0.36
-              : Math.max(0.16, 0.28 - (depth - 4) * 0.03);
-      this.la = depth === 0 ? 0.88
-              : depth === 1 ? 0.76
-              : depth === 2 ? 0.62
-              : Math.max(0.20, 0.50 - (depth - 3) * 0.06);
-      this.fadeLife = depth === 0 ? 1600
-                    : depth === 1 ? 1000
-                    : depth === 2 ? 700
-                    : Math.max(280, 500 - (depth - 3) * 55);
+      this.baseSpeed = Math.max(0.7, 2.4 - depth * 0.22); // intrinsic speed
+      this.lw        = Math.max(0.28, 0.88 - depth * 0.08);
+      this.la        = Math.max(0.32, 0.92 - depth * 0.07);
       this.targetIdx = (targetIdx !== undefined) ? targetIdx : -1;
       this.color     = color || null;
       this.grace     = 0; // steps immune to anastomosis (used by secondary node tips)
@@ -739,63 +727,30 @@
     step() {
       if (this.dead || this.energy <= 0) { this.dead = true; return []; }
 
-      // ── GROWTH PHASE ─────────────────────────────────────
-      // Biology: three distinct phases — extension (explore fast), stationary
-      // (lateral branching fills gaps), exploitation (density builds).
-      const elapsed = frameCount - startFrame;
-      // phase 0 = extension (<280f), phase 1 = stationary (280-560f), phase 2 = exploitation (560f+)
-      const phase = elapsed < 280 ? 0 : elapsed < 560 ? 1 : 2;
-
       // ── NUTRIENT SENSING ─────────────────────────────────
+      // Sample local branch density as a proxy for nutrient richness.
+      // Rich zone → slow + branch more (exploitation).
+      // Poor zone → fast + sparse (exploration).
+      // Guided tips (on a mission to reach a division) are unaffected —
+      // they behave like primary hyphae with priority growth.
       const localDensity = gSample(nutrientGrid, this.x, this.y, 1);
       const richFactor   = Math.min(localDensity / 12, 1); // 0→1
-      const distFromCtr  = Math.hypot(this.x - cx, this.y - cy);
-
-      // Phase modulates speed: extension = fast, exploitation = slow.
-      // Biology: cytoplasm concentrates at the growing front — frontier tips
-      // forage faster; interior tips slow as they become transport corridors.
-      const phaseSpeedMult = phase === 0 ? 1.25 : phase === 1 ? 1.0 : 0.78;
-      const frontierR = Math.min(W, H) * 0.22;
-      const frontierBoost = (phase === 0 && distFromCtr > frontierR)
-        ? 1 + Math.min(0.55, (distFromCtr - frontierR) / (Math.min(W, H) * 0.28))
-        : 1.0;
-      const stepSpeed = this.targetIdx >= 0
-        ? this.baseSpeed
-        : this.baseSpeed * phaseSpeedMult * frontierBoost * (1.45 - richFactor * 0.85);
+      const stepSpeed    = this.targetIdx >= 0
+        ? this.baseSpeed                                      // guided: always full speed
+        : this.baseSpeed * (1.45 - richFactor * 0.85);       // free: nutrient-driven
 
       // ── ANASTOMOSIS ──────────────────────────────────────
-      // Only fuse tips that are truly saturated (high threshold) and have
-      // already attempted to escape — prevents density clustering by letting
-      // tips wander through existing material and branch randomly.
+      // Free tips entering a very dense network fuse and stop,
+      // creating loops rather than endless redundant growth.
       if (this.grace > 0) { this.grace--; }
-      else if (this.targetIdx < 0 && localDensity > (this.depth >= 4 ? 55 : this.depth >= 2 ? 62 : 78)) {
-        // Shallower/node tips fuse sooner to prevent cluster scribbling;
-        // deep exploratory laterals get more room to wander.
-        this.escapeAttempts = (this.escapeAttempts || 0) + 1;
-        if (this.escapeAttempts >= 2) {
-          this.dead = true;
-          return [];
-        }
-        this.angle += (Math.random() < 0.5 ? 1 : -1) * (Math.PI * 0.22 + Math.random() * Math.PI * 0.18);
-        this.energy *= 0.65;
-        this.grace = 10;
+      else if (this.targetIdx < 0 && localDensity > 55) {
+        this.dead = true;
+        return [];
       }
 
       // ── ORGANIC WOBBLE ───────────────────────────────────
-      // Trunk tips (depth ≤ 2) use faster damping so curvature can't accumulate
-      // into large loops. Deep laterals stay more free. Transport corridors
-      // (phase 2 trunks) straighten further into rhizomorphs.
-      // Wobble is capped so no single tip can enter a tight spiral.
-      const isTransportCorridor = (phase === 2 && this.depth <= 2);
-      const isTrunk = this.depth <= 2;
-      // Rounded organic curves: moderate wobble so segments arc gently
-      // rather than running straight. Trunks curve softly, fine tips more freely.
-      const wobbleAmp  = isTransportCorridor ? 0.05 : isTrunk ? 0.09 : 0.13;
-      const wobbleDamp = isTransportCorridor ? 0.68 : isTrunk ? 0.82 : 0.86;
-      this.wobble += (Math.random() - 0.5) * wobbleAmp;
-      this.wobble *= wobbleDamp;
-      const wobbleCap = isTrunk ? 0.09 : 0.14;
-      this.wobble  = Math.max(-wobbleCap, Math.min(wobbleCap, this.wobble));
+      this.wobble += (Math.random() - 0.5) * 0.13;
+      this.wobble *= 0.80;
       this.angle  += this.wobble;
 
       // ── APICAL GUIDANCE ──────────────────────────────────
@@ -804,13 +759,7 @@
         const lb   = labels[this.targetIdx];
         const dist = Math.hypot(lb.ax - this.x, lb.ay - this.y);
         if (dist < 10) {
-          allSegs.push({ x1: this.x, y1: this.y, x2: lb.ax, y2: lb.ay,
-            w: this.lw, a: this.la, born: frameCount, depth: this.depth,
-            fadeLife: this.fadeLife, cPen: 0,
-            isColor: !!this.color,
-            r: this.color ? parseInt(this.color.slice(1,3),16) : 26,
-            g: this.color ? parseInt(this.color.slice(3,5),16) : 26,
-            b: this.color ? parseInt(this.color.slice(5,7),16) : 26 });
+          allSegs.push({ x1: this.x, y1: this.y, x2: lb.ax, y2: lb.ay, w: this.lw, a: this.la, color: this.color, born: frameCount });
           gAdd(lb.ax, lb.ay, this.color);
           lb.arrived = true;
           this.dead  = true;
@@ -845,7 +794,7 @@
           while (diff < -Math.PI) diff += Math.PI * 2;
           this.angle += diff * Math.min(0.07, 3 / nearestDist);
         } else {
-          // 2. Same-species chemical signal: sibling found food, drift toward it
+          // 2. Same-species chemical signal: a sibling found food, drift toward it
           if (this.color) {
             let bestSig = null, bestSD = Infinity;
             for (const s of signals) {
@@ -862,106 +811,43 @@
             }
           }
 
-          // 3. Autotropism — biology: edge tips use NEGATIVE autotropism (avoid
-          //    siblings to maximise exploration); interior tips use POSITIVE
-          //    autotropism (seek siblings to form anastomotic loops).
+          // 3. Same-species bridge-seeking: scan ahead and steer toward sibling
+          //    material at medium range to close gaps and form anastomotic loops.
+          //    Bias toward the THINNER side so the tip bridges gaps rather than
+          //    piling onto already-dense areas.
           if (this.color) {
             const myGrid = colorGrids[this.color];
             if (myGrid) {
-              const edgeRadius  = Math.min(W, H) * 0.35;
-              const isEdge      = distFromCtr > edgeRadius;
-              const probeR = 80;
-              const leftD  = gSample(myGrid, this.x + Math.cos(this.angle - 0.55) * probeR,
-                                             this.y + Math.sin(this.angle - 0.55) * probeR, 1);
-              const rightD = gSample(myGrid, this.x + Math.cos(this.angle + 0.55) * probeR,
-                                             this.y + Math.sin(this.angle + 0.55) * probeR, 1);
-              const diff = rightD - leftD;
-              if (Math.abs(diff) > 1.5) {
-                if (isEdge) {
-                  this.angle -= Math.sign(diff) * 0.07; // stronger divergence at frontier
-                } else {
-                  this.angle += Math.sign(diff) * 0.05;
-                }
+              const probeR = 96; // ~3 cells ahead
+              let leftDensity  = gSample(myGrid, this.x + Math.cos(this.angle - 0.55) * probeR,
+                                                  this.y + Math.sin(this.angle - 0.55) * probeR, 1);
+              let rightDensity = gSample(myGrid, this.x + Math.cos(this.angle + 0.55) * probeR,
+                                                  this.y + Math.sin(this.angle + 0.55) * probeR, 1);
+              const diff = rightDensity - leftDensity;
+              if (Math.abs(diff) > 2) {
+                // Steer toward the side with more sibling material (bridge to it)
+                this.angle += Math.sign(diff) * 0.055;
               }
             }
           }
 
-          // 4. Trunk tips: outward bias.
-          //    Phase 0 near center: stronger push so 22 co-located tips spread
-          //    apart quickly rather than overlapping in a dense knot.
-          //    Later phases: only correct when curling sharply back to center.
-          if (this.depth <= 2) {
-            // Continuous soft outward bias: always nudge trunk tips away from
-            // center proportional to how far off-radial they are. This prevents
-            // large loops without forcing straight radial lines — wobble still
-            // dominates at small deviations, only loops are suppressed.
-            const outward = Math.atan2(this.y - cy, this.x - cx); // away from center
-            let diff = outward - this.angle;
-            while (diff >  Math.PI) diff -= Math.PI * 2;
-            while (diff < -Math.PI) diff += Math.PI * 2;
-            const biasPower = phase === 0 && distFromCtr < Math.min(W, H) * 0.18
-              ? 0.048  // stronger push while tips are still near origin
-              : 0.018; // gentle persistent nudge elsewhere
-            this.angle += diff * biasPower;
-          } else if (this.depth >= 4) {
-            // Negative autotropism for fine/mid laterals: sense existing material
-            // to the left and right and steer toward the sparser side.
-            // Continuous gentle repulsion — tips spread apart without dying.
-            const probeR = 42;
-            const leftD  = gSample(nutrientGrid,
-              this.x + Math.cos(this.angle - 0.55) * probeR,
-              this.y + Math.sin(this.angle - 0.55) * probeR, 1);
-            const rightD = gSample(nutrientGrid,
-              this.x + Math.cos(this.angle + 0.55) * probeR,
-              this.y + Math.sin(this.angle + 0.55) * probeR, 1);
-            const denseDiff = rightD - leftD;
-            if (Math.abs(denseDiff) > 1.5) {
-              // Steer away from the denser side
-              this.angle -= Math.sign(denseDiff) * (this.depth >= 6 ? 0.14 : 0.09);
-            }
-          }
+          // 4. Lateral wandering bias — tips meander sideways rather than
+          //    racing outward, which fills the space between main strands.
+          this.angle += (Math.random() - 0.5) * 0.18;
         }
       }
 
-      // ── HYPHAL BUNDLING (Neighbour-Sensing alignment) ────
-      // Biology: hyphae detect parallel neighbours and align with them,
-      // spontaneously forming cords and rhizomorphs. Only trunk/main laterals
-      // do this (deep fine tips stay exploratory). Uses circular-mean to
-      // handle 180° direction ambiguity correctly.
-      if (this.depth <= 2 && phase >= 1 && this.targetIdx < 0) {
-        let bx = 0, by = 0, bc = 0;
-        const scanFrom = Math.max(0, allSegs.length - 220);
-        for (let si = scanFrom; si < allSegs.length; si++) {
-          const s = allSegs[si];
-          const mx = (s.x1 + s.x2) * 0.5, my = (s.y1 + s.y2) * 0.5;
-          if (Math.hypot(mx - this.x, my - this.y) < 52) {
-            const sa = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
-            // Fold 180°: always align, never oppose
-            if (Math.cos(sa - this.angle) >= 0) { bx += Math.cos(sa); by += Math.sin(sa); }
-            else                                  { bx -= Math.cos(sa); by -= Math.sin(sa); }
-            bc++;
-          }
-        }
-        if (bc >= 4) {
-          const bundleAngle = Math.atan2(by, bx);
-          let diff = bundleAngle - this.angle;
-          while (diff >  Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          this.angle += diff * 0.055; // gentle pull — wobble and tropism still dominate
-        }
-      }
-
-      // ── BOUNDARY SENSING (circular) ──────────────────────
-      // Circular boundary instead of axis-aligned box — keeps growth radial,
-      // prevents the square pressure field from 4 independent edge repulsors.
-      const maxR = Math.min(W, H) * 0.46;
-      if (distFromCtr > maxR) {
-        const toCenter = Math.atan2(cy - this.y, cx - this.x);
-        let diff = toCenter - this.angle;
+      // ── BOUNDARY SENSING ─────────────────────────────────
+      const em = 70;
+      const repX = Math.max(0, em - this.x) - Math.max(0, this.x - (W - em));
+      const repY = Math.max(0, em - this.y) - Math.max(0, this.y - (H - em));
+      if (repX !== 0 || repY !== 0) {
+        const repAngle = Math.atan2(repY, repX);
+        let diff = repAngle - this.angle;
         while (diff >  Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        const str = Math.min(1, (distFromCtr - maxR) / (maxR * 0.12));
-        this.angle += diff * str * 0.22;
+        const str = Math.hypot(repX, repY) / em;
+        this.angle += diff * str * 0.20;
       }
 
       // ── COMPETITION / THREAT SENSING ─────────────────────
@@ -995,23 +881,7 @@
         this.dead = true; return [];
       }
 
-      // Precompute draw data once at creation — avoids per-frame recalculation
-      const mx2 = (this.x + nx) / 2, my2 = (this.y + ny) / 2;
-      const distC  = Math.hypot(mx2 - cx, my2 - cy);
-      const cRadius = Math.min(W, H) * 0.10;
-      // Trunks fade gently at center; laterals fade more aggressively
-      const cPenStr = this.depth <= 1 ? 0.25 : 0.65;
-      const cPen    = Math.max(0, (1 - distC / cRadius)) * cPenStr;
-      let rr = 26, gg = 26, bb = 26;
-      if (this.color) {
-        rr = parseInt(this.color.slice(1,3), 16);
-        gg = parseInt(this.color.slice(3,5), 16);
-        bb = parseInt(this.color.slice(5,7), 16);
-      }
-      allSegs.push({ x1: this.x, y1: this.y, x2: nx, y2: ny,
-        a: this.la, born: frameCount, depth: this.depth,
-        w: this.lw, fadeLife: this.fadeLife, cPen,
-        isColor: !!this.color, r: rr, g: gg, b: bb });
+      allSegs.push({ x1: this.x, y1: this.y, x2: nx, y2: ny, w: this.lw, a: this.la, color: this.color, born: frameCount, depth: this.depth });
       gAdd(nx, ny, this.color); // register new material in the nutrient map
       this.x = nx;
       this.y = ny;
@@ -1019,85 +889,34 @@
       // Free tips deplete normally.
       if (this.targetIdx < 0) this.energy -= stepSpeed / this.baseSpeed;
 
-      // ── LOOP CLOSURE (anastomosis) ────────────────────────
-      // Biology: when a free tip encounters a nearby same-species strand
-      // it fuses, forming an explicit loop junction — the key to resilient
-      // nutrient transport networks.
-      const born = [];
-      if (this.targetIdx < 0 && this.grace <= 0 && phase >= 1) {
-        if (this.color) {
-          // Colored tip: fuse with nearby same-species strand
-          const myGrid = colorGrids[this.color];
-          if (myGrid && gSample(myGrid, this.x, this.y, 1) > 8) {
-            const scanFrom = Math.max(0, allSegs.length - 600);
-            const cr = parseInt(this.color.slice(1,3),16);
-            const cg = parseInt(this.color.slice(3,5),16);
-            for (let si = scanFrom; si < allSegs.length; si++) {
-              const s = allSegs[si];
-              if (!s.isColor || s.r !== cr || s.g !== cg) continue;
-              if (Math.hypot((s.x1+s.x2)/2 - this.x, (s.y1+s.y2)/2 - this.y) < 14) {
-                loopJunctions.push({ x: this.x, y: this.y, r: cr, g: cg,
-                  b: parseInt(this.color.slice(5,7),16) });
-                this.dead = true;
-                return born;
-              }
-            }
-          }
-        } else {
-          // Black tip: fuse with nearby black strand, mark junction in dark ink
-          if (localDensity > 10) {
-            const scanFrom = Math.max(0, allSegs.length - 600);
-            for (let si = scanFrom; si < allSegs.length; si++) {
-              const s = allSegs[si];
-              if (s.isColor) continue;
-              if (Math.hypot((s.x1+s.x2)/2 - this.x, (s.y1+s.y2)/2 - this.y) < 14) {
-                loopJunctions.push({ x: this.x, y: this.y, r: 26, g: 26, b: 26 });
-                this.dead = true;
-                return born;
-              }
-            }
-          }
-        }
-      }
-
       // ── BRANCHING ─────────────────────────────────────────
+      const born = [];
       const depthBoost = Math.max(0, 1 - this.depth / 6);
+      // Branch more in sparse areas (fill gaps), less where already dense.
+      // sparseFactor is 1 in empty space, 0 in packed zones.
       const sparseFactor = 1 - richFactor;
-      // Phase drives branching rate: extension=low, stationary=high, exploitation=highest
-      const phaseForkMult = phase === 0 ? 0.45 : phase === 1 ? 1.0 : 1.45;
       const baseForkP  = this.targetIdx >= 0 ? 0.065 : 0.072;
-      const forkP      = baseForkP * phaseForkMult * (0.7 + sparseFactor * 1.8) * (1 + depthBoost * 0.9);
+      const forkP      = baseForkP * (0.7 + sparseFactor * 1.8) * (1 + depthBoost * 0.9);
       if (this.depth < 18 && Math.random() < forkP) {
-        // Fractal self-similarity: shallow tips fork at small angles (trunks
-        // barely diverge), deep tips spread wider (fine laterals explore freely).
-        // Symmetric Y-fork: parent deflects slightly opposite the child so the
-        // junction reads as a smooth split rather than a T-junction.
-        const depthSpread = 0.14 + (1 - depthBoost) * 0.28; // 0.14 at depth 0 → 0.42 at depth 6+
-        // Asymmetric fork: each arm gets its own independent angle and energy
-        // so endings are irregular — one arm can be steeper, shorter, or on the
-        // same side as the other, producing natural uneven fractal tips.
-        const spreadA = (depthSpread + (Math.random() + Math.random() - 1.0) * 0.22)
-                        * (Math.random() < 0.5 ? 1 : -1);
-        const parentBias = 0.3 + Math.random() * 0.4; // how much parent deflects (varies per fork)
+        const maxSpread = 0.7 + depthBoost * 0.9;
+        const spread    = (0.25 + Math.random() * maxSpread) * (Math.random() < 0.5 ? 1 : -1);
         const childE = this.targetIdx >= 0
           ? Math.min(W, H) * (0.1 + Math.random() * 0.14)
-          : this.energy * (0.38 + Math.random() * 0.24); // unequal energy split
-        born.push(new Tip(this.x, this.y, this.angle + spreadA * (1 - parentBias),
+          : this.energy * (0.42 + Math.random() * 0.2);
+        born.push(new Tip(this.x, this.y, this.angle + spread,
           childE, this.depth + 1, -1, this.color));
-        this.angle -= spreadA * parentBias;
-        if (this.targetIdx < 0) this.energy *= (0.52 + Math.random() * 0.18);
+        if (this.targetIdx < 0) this.energy *= (0.52 + Math.random() * 0.16);
 
-        const fork2P = this.depth < 4 ? 0.50 : this.depth < 8 ? 0.26 : 0.10;
+        // Second branch — fires frequently at shallow depths, occasionally deeper
+        const fork2P = this.depth < 4 ? 0.55 : this.depth < 8 ? 0.28 : 0.12;
         if (Math.random() < fork2P) {
-          // Second branch: independent angle, random side, different magnitude
-          const spreadB = (depthSpread + 0.08 + (Math.random() + Math.random() - 1.0) * 0.24)
-                          * (Math.random() < 0.5 ? 1 : -1);
+          const spread2 = (0.4 + Math.random() * 0.9) * (Math.random() < 0.5 ? 1 : -1);
           const child2E = this.targetIdx >= 0
             ? Math.min(W, H) * (0.07 + Math.random() * 0.1)
-            : this.energy * (0.32 + Math.random() * 0.22);
-          born.push(new Tip(this.x, this.y, this.angle + spreadB,
+            : this.energy * (0.38 + Math.random() * 0.2);
+          born.push(new Tip(this.x, this.y, this.angle + spread2,
             child2E, this.depth + 1, -1, this.color));
-          if (this.targetIdx < 0) this.energy *= 0.64;
+          if (this.targetIdx < 0) this.energy *= 0.62;
         }
       }
 
@@ -1180,62 +999,16 @@
   // ── Animation loop ───────────────────────────────────────
   function animate() {
     frameCount++;
-    const elapsed = frameCount - startFrame;
-    // phase 0 = extension (<280f), phase 1 = stationary (280–560f), phase 2 = exploitation (560f+)
-    const phase = elapsed < 280 ? 0 : elapsed < 560 ? 1 : 2;
-
     const born = [];
     for (const t of tips) born.push(...t.step());
     tips.push(...born);
     tips = tips.filter(t => !t.dead);
-
-    const MAX_TIPS = phase === 0 ? 320 : phase === 1 ? 480 : 380;
+    // Enforce tip cap; always preserve guided tips so all nodes are guaranteed to arrive
+    const MAX_TIPS = 600;
     if (tips.length > MAX_TIPS) {
       const guidedTips = tips.filter(t => t.targetIdx >= 0);
       const freeTips   = tips.filter(t => t.targetIdx < 0);
       tips = [...guidedTips, ...freeTips.slice(0, Math.max(0, MAX_TIPS - guidedTips.length))];
-    }
-
-    // ── PHASE 1: Stationary — retrograde branching ─────────
-    // Biology: subapical cells behind the colony edge generate lateral hyphae
-    // from existing strands, building interior density without new tip growth.
-    if (phase === 1 && allSegs.length > 0 && frameCount % 9 === 0) {
-      const numRetro = 1 + Math.floor(Math.random() * 2);
-      for (let k = 0; k < numRetro; k++) {
-        const s = allSegs[Math.floor(Math.random() * allSegs.length)];
-        if (!s || s.depth < 2) continue;
-        const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2;
-        const distC = Math.hypot(mx - cx, my - cy);
-        if (distC > Math.min(W, H) * 0.48) continue;
-        const col = s.isColor ? `#${s.r.toString(16).padStart(2,'0')}${s.g.toString(16).padStart(2,'0')}${s.b.toString(16).padStart(2,'0')}` : null;
-        // Soft lateral angle: depth-scaled like forward branching — no sharp spikes
-        const retroBase = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
-        const retroSpread = 0.18 + (Math.random() + Math.random() - 1.0) * 0.10;
-        const retroAngle = retroBase + Math.max(0.10, retroSpread) * (Math.random() < 0.5 ? 1 : -1);
-        const t = new Tip(mx, my, retroAngle,
-          Math.min(W, H) * (0.09 + Math.random() * 0.13),
-          Math.max(s.depth + 2, 4), -1, col);
-        t.grace = 25;
-        tips.push(t);
-      }
-    }
-
-    if (phase === 2 && allSegs.length > 0 && frameCount % 14 === 0) {
-      const numRetro = 1 + Math.floor(Math.random() * 2);
-      for (let k = 0; k < numRetro; k++) {
-        const s = allSegs[Math.floor(Math.random() * allSegs.length)];
-        if (!s || s.depth < 3) continue;
-        const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2;
-        const col = s.isColor ? `#${s.r.toString(16).padStart(2,'0')}${s.g.toString(16).padStart(2,'0')}${s.b.toString(16).padStart(2,'0')}` : null;
-        const retroBase2 = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
-        const retroSpread2 = 0.20 + (Math.random() + Math.random() - 1.0) * 0.12;
-        const retroAngle = retroBase2 + Math.max(0.10, retroSpread2) * (Math.random() < 0.5 ? 1 : -1);
-        const t = new Tip(mx, my, retroAngle,
-          Math.min(W, H) * (0.06 + Math.random() * 0.10),
-          Math.max(s.depth + 2, 5), -1, col);
-        t.grace = 18;
-        tips.push(t);
-      }
     }
 
     // Each label fades in independently as its guided tip arrives
@@ -1246,15 +1019,6 @@
     // Advance pulse rings
     for (const p of pulses) { p.r += 2.2; p.alpha -= 0.022; }
     pulses = pulses.filter(p => p.alpha > 0);
-
-    // Trim fully-faded segments (respects per-segment fadeLife)
-    if (allSegs.length > 8000) {
-      allSegs = allSegs.filter(s => {
-        const age = frameCount - s.born;
-        const fl  = s.fadeLife ?? 700;
-        return (s.a ?? 0.75) * (1 - age / fl) > 0.04;
-      });
-    }
 
     // Decay inter-species signals
     for (const s of signals) s.strength -= 0.006;
@@ -1268,12 +1032,7 @@
 
     draw();
 
-    // Keep loop alive through all three phases even when tips momentarily exhaust
-    const stillActive = tips.length > 0 || pulses.length > 0
-      || labels.some(l => l.arrived && l.alpha < 1)
-      || (!fillWaveFired && started && labels.length > 0 && labels.every(l => l.arrived))
-      || (started && phase < 2);  // always run until exploitation phase settles
-    if (stillActive) {
+    if (tips.length > 0 || pulses.length > 0 || labels.some(l => l.arrived && l.alpha < 1) || (!fillWaveFired && started && labels.length > 0 && labels.every(l => l.arrived))) {
       requestAnimationFrame(animate);
     } else {
       animating = false;
@@ -1290,8 +1049,6 @@
 
   // ── Grow from center ─────────────────────────────────────
   function growFromCenter() {
-    startFrame = frameCount; // reset phase clock
-    loopJunctions = [];
     const energy = Math.min(W, H) * 0.32;
 
     for (let i = 0; i < labels.length; i++) {
@@ -1306,16 +1063,16 @@
       }
     }
 
-    // Free tips — fewer, start at depth 1 so they're thinner and escape faster
-    const numFree = 22 + Math.floor(Math.random() * 6);
+    // Dense free tips that fill the space between main strands.
+    const numFree = 40 + Math.floor(Math.random() * 10);
     for (let i = 0; i < numFree; i++) {
       const rangeBias = Math.random();
-      const energyScale = rangeBias < 0.4 ? (0.18 + Math.random() * 0.18)   // short
-                        : rangeBias < 0.8 ? (0.35 + Math.random() * 0.30)   // medium
-                        :                   (0.58 + Math.random() * 0.32);   // long
+      const energyScale = rangeBias < 0.45 ? (0.12 + Math.random() * 0.18)  // short — most
+                        : rangeBias < 0.80 ? (0.3  + Math.random() * 0.35)  // medium
+                        :                    (0.55 + Math.random() * 0.4);   // long
       const t = new Tip(cx, cy, Math.random() * Math.PI * 2,
-        energy * energyScale, 1, -1);
-      t.grace = 18; // low grace — anastomosis trims center loops quickly
+        energy * energyScale, 0, -1);
+      t.grace = 38;
       tips.push(t);
     }
   }
@@ -1365,49 +1122,51 @@
     const nodeAngles = labels.map(l => Math.atan2(l.ay - cy, l.ax - cx));
     nodeAngles.sort((a, b) => a - b);
 
-    // Center gap-fill: depth 2 so they're laterals, not trunks
     for (let i = 0; i < nodeAngles.length; i++) {
       const a1 = nodeAngles[i];
       const a2 = nodeAngles[(i + 1) % nodeAngles.length];
       const gap = ((a2 - a1) + Math.PI * 2) % (Math.PI * 2);
-      const inGap = 5 + Math.floor(gap / 0.5);
+      // Fire 6-10 tips into each gap between nodes
+      const inGap = 6 + Math.floor(gap / 0.45);
       for (let j = 0; j < inGap; j++) {
         const ang = a1 + gap * ((j + 0.5 + (Math.random() - 0.5) * 0.4) / inGap);
-        const t = new Tip(cx, cy, ang, energy * (0.3 + Math.random() * 0.5), 2, -1);
-        t.grace = 30;
+        const t = new Tip(cx, cy, ang,
+          energy * (0.35 + Math.random() * 0.55), 0, -1);
+        t.grace = 38;
         tips.push(t);
       }
     }
 
-    // From each node: coloured tips toward center at depth 2
+    // From each node: bridge toward center
     for (const lb of labels) {
       const toCenter = Math.atan2(cy - lb.ay, cx - lb.ax);
-      for (let k = 0; k < 3; k++) {
-        const t = new Tip(lb.ax, lb.ay, toCenter + (Math.random() - 0.5) * 1.1,
-          energy * (0.2 + Math.random() * 0.4), 2, -1, lb.color);
-        t.grace = 70;
+      for (let k = 0; k < 4; k++) {
+        const t = new Tip(lb.ax, lb.ay, toCenter + (Math.random() - 0.5) * 1.0,
+          energy * (0.25 + Math.random() * 0.45), 0, -1, lb.color);
+        t.grace = 50;
         tips.push(t);
       }
     }
 
-    // Direct node-to-node coloured bridges at depth 1 — visible inter-node threads
-    const maxBridgeDist = Math.hypot(W, H) * 0.65;
+    // Direct node-to-node bridges — every pair within 60% of canvas diagonal
+    const maxBridgeDist = Math.hypot(W, H) * 0.6;
     for (let i = 0; i < labels.length; i++) {
       for (let j = i + 1; j < labels.length; j++) {
         const la = labels[i], lb = labels[j];
         const d  = Math.hypot(la.ax - lb.ax, la.ay - lb.ay);
         if (d > maxBridgeDist) continue;
-        const numBridge = 3 + Math.round((1 - d / maxBridgeDist) * 3);
+        const distFactor = 1 - d / maxBridgeDist;
+        // More tips for closer pairs; use both endpoint colours
+        const numBridge = 2 + Math.round(distFactor * 3);
         for (let k = 0; k < numBridge; k++) {
-          // From la toward lb in la's colour — high grace so they thread the interior
-          const ang = Math.atan2(lb.ay - la.ay, lb.ax - la.ax) + (Math.random() - 0.5) * 0.65;
-          const t = new Tip(la.ax, la.ay, ang, d * (0.65 + Math.random() * 0.3), 1, -1, la.color);
-          t.grace = 90;
+          const ang = Math.atan2(lb.ay - la.ay, lb.ax - la.ax) + (Math.random() - 0.5) * 0.7;
+          const t = new Tip(la.ax, la.ay, ang, d * (0.55 + Math.random() * 0.35), 1, -1, la.color);
+          t.grace = 55;
           tips.push(t);
-          // From lb toward la in lb's colour
-          const ang2 = Math.atan2(la.ay - lb.ay, la.ax - lb.ax) + (Math.random() - 0.5) * 0.65;
-          const t2 = new Tip(lb.ax, lb.ay, ang2, d * (0.65 + Math.random() * 0.3), 1, -1, lb.color);
-          t2.grace = 90;
+          // Mirror from the other end
+          const ang2 = Math.atan2(la.ay - lb.ay, la.ax - lb.ax) + (Math.random() - 0.5) * 0.7;
+          const t2 = new Tip(lb.ax, lb.ay, ang2, d * (0.55 + Math.random() * 0.35), 1, -1, lb.color);
+          t2.grace = 55;
           tips.push(t2);
         }
       }
