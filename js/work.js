@@ -11,8 +11,9 @@
 
   function buildTile(category, index) {
     const project = getProject(category, index);
+    if (!project) return null;
     const cat = PROJECT_CATEGORIES[category];
-    const layout = TILE_LAYOUT[index - 1];
+    const layout = TILE_LAYOUT[(index - 1) % TILE_LAYOUT.length];
     const link = document.createElement('a');
     link.className = `project-card ${layout.col}`;
     link.href = projectUrl(category, index);
@@ -25,8 +26,20 @@
 
   document.querySelectorAll('.category-grid[data-category]').forEach(grid => {
     const category = grid.dataset.category;
-    for (let i = 1; i <= 3; i++) {
-      grid.appendChild(buildTile(category, i));
+    const count = getCategoryProjectCount(category);
+    const section = grid.closest('.category-section');
+    // no projects yet → hide the whole section so the page stays clean
+    if (count === 0) { if (section) section.hidden = true; return; }
+    // show up to 3 featured tiles (however many exist)
+    const featured = Math.min(count, 3);
+    for (let i = 1; i <= featured; i++) {
+      const tile = buildTile(category, i);
+      if (tile) grid.appendChild(tile);
+    }
+    // hide "View all" when there's nothing more than what's shown
+    if (count <= featured) {
+      const btn = section && section.querySelector('.view-all-btn');
+      if (btn) btn.hidden = true;
     }
   });
 

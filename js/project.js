@@ -20,11 +20,21 @@
   const prev = index > 1 ? projectUrl(category, index - 1) : null;
   const next = index < total ? projectUrl(category, index + 1) : null;
 
+  // Live sites get a click-to-launch preview (keeps the page fast).
+  const hero = project.url
+    ? `<div class="project-hero has-preview" style="background:${project.bg};">
+         <div class="preview-overlay">
+           <button type="button" class="preview-launch" data-url="${project.url}">Launch Interactive Preview</button>
+           <a class="preview-live" href="${project.url}" target="_blank" rel="noopener">View live &#8599;</a>
+         </div>
+       </div>`
+    : `<div class="project-hero" style="background:${project.bg};"></div>`;
+
   container.innerHTML = `
     <span class="project-eyebrow">${project.categoryTitle}</span>
     <h1 class="project-title">${project.title}</h1>
     <p class="project-year">${project.year}</p>
-    <div class="project-hero" style="background:${project.bg};"></div>
+    ${hero}
     <div class="project-meta-grid">
       <div>
         <span class="meta-label">Category</span>
@@ -47,4 +57,16 @@
       ${prev ? `<a href="${prev}">&larr; Previous</a>` : '<span></span>'}
       ${next ? `<a class="next" href="${next}">Next &rarr;</a>` : ''}
     </nav>`;
+
+  // swap the mockup for a live iframe on click (only loads when asked)
+  const launch = container.querySelector('.preview-launch');
+  if (launch) {
+    launch.addEventListener('click', () => {
+      const heroEl = launch.closest('.project-hero');
+      const url = launch.dataset.url;
+      heroEl.classList.add('is-live');
+      heroEl.innerHTML =
+        `<iframe class="preview-frame" src="${url}" title="${project.title} — live preview" loading="lazy"></iframe>`;
+    });
+  }
 })();
