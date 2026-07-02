@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Work — Gonzalo Lyon Design</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,200..700;1,9..144,200..700&family=DM+Sans:ital,opsz,wght@0,9..40,300..500;1,9..40,300..500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/work.css">
+</head>
+<body>
+
+<nav>
+  <a class="nav-logo" href="index.html">
+    <img src="img/logoGLYON-white-01.svg" alt="Gonzalo Lyon Design">
+    <span class="nav-wordmark">Gonzalo Lyon</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="index.html">Home</a></li>
+    <li><a href="work.html" class="active">Work</a></li>
+    <li><a href="index.html#about">About</a></li>
+    <li><a href="index.html#contact">Contact</a></li>
+    <li><button id="mode-toggle" title="Toggle dark / light mode">◑</button></li>
+  </ul>
+</nav>
+
+<main>
+  <span class="page-eyebrow reveal">Selected Work</span>
+  <h1 class="page-heading reveal">Projects</h1>
+
+  <section class="category-section reveal" data-category="brand-identity">
+    <div class="section-header" style="--section-color: #E8854A">
+      <span class="section-index">01</span>
+      <span class="section-title">Brand Identity</span>
+    </div>
+    <div class="category-grid" data-category="brand-identity"></div>
+    <button type="button" class="view-all-btn" data-category="brand-identity">View all projects</button>
+  </section>
+
+  <section class="category-section reveal" data-category="web-digital">
+    <div class="section-header" style="--section-color: #3AABB0">
+      <span class="section-index">02</span>
+      <span class="section-title">Web &amp; Digital</span>
+    </div>
+    <div class="category-grid" data-category="web-digital"></div>
+    <button type="button" class="view-all-btn" data-category="web-digital">View all projects</button>
+  </section>
+
+  <section class="category-section reveal" data-category="motion">
+    <div class="section-header" style="--section-color: #8B5FAF">
+      <span class="section-index">03</span>
+      <span class="section-title">Motion &amp; Video</span>
+    </div>
+    <div class="category-grid" data-category="motion"></div>
+    <button type="button" class="view-all-btn" data-category="motion">View all projects</button>
+  </section>
+
+  <section class="category-section reveal" data-category="photography">
+    <div class="section-header" style="--section-color: #4A82C4">
+      <span class="section-index">04</span>
+      <span class="section-title">Photography</span>
+    </div>
+    <div class="category-grid" data-category="photography"></div>
+    <button type="button" class="view-all-btn" data-category="photography">View all projects</button>
+  </section>
+
+  <section class="category-section reveal" data-category="personal">
+    <div class="section-header" style="--section-color: #C4A832">
+      <span class="section-index">05</span>
+      <span class="section-title">Personal</span>
+    </div>
+    <div class="category-grid" data-category="personal"></div>
+    <button type="button" class="view-all-btn" data-category="personal">View all projects</button>
+  </section>
+
+  <section class="category-section reveal" data-category="environmental">
+    <div class="section-header" style="--section-color: #4A9E6A">
+      <span class="section-index">06</span>
+      <span class="section-title">Environmental</span>
+    </div>
+    <div class="category-grid" data-category="environmental"></div>
+    <button type="button" class="view-all-btn" data-category="environmental" style="margin-bottom: 0;">View all projects</button>
+  </section>
+</main>
+
+<div id="lightbox" class="lightbox" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+  <div class="lightbox-backdrop" data-close></div>
+  <div class="lightbox-panel">
+    <div class="lightbox-header">
+      <div>
+        <span class="lightbox-category">All projects</span>
+        <h2 class="lightbox-title" id="lightbox-title"></h2>
+      </div>
+      <button type="button" class="lightbox-close" aria-label="Close gallery" data-close>&times;</button>
+    </div>
+    <div class="lightbox-body">
+      <div class="lightbox-grid" id="lightbox-grid"></div>
+    </div>
+  </div>
+</div>
+
+<footer id="contact">
+  <p>&copy; 2026 Gonzalo Lyon Design</p>
+  <ul class="footer-links">
+    <li><a href="mailto:lyongonzalo@gmail.com">Email</a></li>
+    <li><a href="#">Instagram</a></li>
+    <li><a href="#">LinkedIn</a></li>
+    <li><a href="#">Behance</a></li>
+  </ul>
+</footer>
+
+<script src="js/projects.js"></script>
+<script src="js/site.js"></script>
+<script src="js/work.js"></script>
+</body>
+</html>

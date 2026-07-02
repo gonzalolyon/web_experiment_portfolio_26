@@ -1,0 +1,125 @@
+nav { background: var(--bg); }
+
+main {
+  padding: 140px 32px 112px;
+  max-width: 1152px;
+  margin: 0 auto;
+}
+
+@media (min-width: 768px) {
+  main { padding: 176px 64px 176px; }
+}
+
+.back-link {
+  display: inline-block;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  text-decoration: none;
+  margin-bottom: 48px;
+  transition: color 0.3s;
+}
+
+.back-link:hover { color: var(--ink); }
+
+.project-eyebrow {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 16px;
+}
+
+.project-title {
+  font-family: var(--serif);
+  font-weight: 300;
+  font-size: clamp(2.5rem, 7vw, 5rem);
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  margin-bottom: 16px;
+  font-variation-settings: 'opsz' 72;
+}
+
+.project-year {
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 48px;
+}
+
+.project-hero {
+  width: 100%;
+  aspect-ratio: 16/9;
+  background: var(--surface);
+  margin-bottom: 64px;
+}
+
+html.dark .project-hero { filter: brightness(0.82); }
+
+.project-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 32px;
+  margin-bottom: 64px;
+  padding-bottom: 64px;
+  border-bottom: 1px solid var(--border);
+}
+
+@media (min-width: 768px) {
+  .project-meta-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+.meta-label {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 8px;
+}
+
+.meta-value {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-mid);
+}
+
+.project-body { max-width: 640px; }
+
+.project-body p {
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--ink-mid);
+  margin-bottom: 20px;
+}
+
+.project-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 80px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+}
+
+.project-nav a {
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-mid);
+  text-decoration: none;
+  transition: color 0.3s;
+}
+
+.project-nav a:hover { color: var(--ink); }
+.project-nav .next { text-align: right; margin-left: auto; }
+
+.not-found {
+  font-family: var(--serif);
+  font-weight: 300;
+  font-size: 2rem;
+  margin-bottom: 24px;
+}
